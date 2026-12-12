@@ -1,0 +1,65 @@
+{
+  "record_date": "2026-12-12",
+  "scope": "Historical documentation only; no new runtime validation",
+  "outcome": {
+    "wallet_tap_to_pay": "verified working and in active use",
+    "authority": "owner confirmation",
+    "historical_observations_date": "2026-12-07",
+    "selected_checker_labels": [
+      "MEETS_BASIC_INTEGRITY",
+      "MEETS_DEVICE_INTEGRITY",
+      "MEETS_STRONG_INTEGRITY"
+    ],
+    "app_recognition": "PLAY_RECOGNIZED",
+    "app_licensing": "LICENSED",
+    "issuer_verification_channel": "undocumented"
+  },
+  "software": {
+    "android_sdk": 37,
+    "magisk": {"version": "31.1", "version_code": 31100},
+    "brezygisk": {
+      "repository": "https://github.com/rrr333nnn333/BreZygisk",
+      "build": "original554, Magisk-compatible",
+      "commit": "5e2b4bb385356730d1b89b49a3a44d7d9740c344"
+    },
+    "play_integrity_fork": {
+      "repository": "https://github.com/osm0sis/PlayIntegrityFork",
+      "version": "v19",
+      "commit": "a364a3079bdfbe4361de7df048fe94c1e2e8fa50",
+      "recorded_original_dex_sha256": "83c5ca09d9e86d49597a20f12832924500007e10e7c853b41b7ff63ec0070fcc",
+      "recorded_configuration_sha256": "b26567ef4849da9a8215f68056658bb55b007bd4f22442873897bdda0c2d75f7"
+    },
+    "teesimulator": {
+      "repository": "https://github.com/JingMatrix/TEESimulator",
+      "version": "v4.0 canary76 with retained local boot-hash repair",
+      "commit": "06f9f2ee11b86c5144a1f345f70f8fb23cae4493",
+      "recorded_configuration_sha256": "c13e370f93e9e0779284b0805667141c62195c490dfea5f02abd6dae5dcfe9d4",
+      "configuration_and_credential_contents": "not distributed"
+    },
+    "checker": {
+      "repository": "https://github.com/1nikolas/play-integrity-checker-app",
+      "package": "gr.nikolasspyr.integritycheck",
+      "version_code": 22,
+      "installation_source": "Google Play, reinstalled by owner"
+    }
+  },
+  "documentation_base_commits": {
+    "bottlebrushes/hibreak-pro-a17": "c167b7a6f14002e9c1ec12c91b107578791286e8",
+    "bottlebrushes/hibreak-mods": "6f7ad62744a776a448f545b5525156525f756966"
+  },
+  "existing_rom_manifest": "source/rom/manifests/pinned-20261111.xml",
+  "existing_release": "v17.0-hibreak.1",
+  "private_source_records": [
+    {"name": "wallet-successful-setup.md", "sha256": "e45bc40702b7207873bc7b62f003e05bb9287324979319fda65b6768d0800bc8"},
+    {"name": "r1-reboot-checker-result.json", "sha256": "63dc19a055af137299f40e591dffa8a85b96e58dcabe02212db2c8ea9cd61298"},
+    {"name": "r1-reboot-preservation.json", "sha256": "e60fe355326360a3510eac5757ca2277d5c40bd2b089125b097bd6b72510e6ad"},
+    {"name": "r1-post-reboot-wallet-issuer-verification.json", "sha256": "d55eaa3335ff63bd177270f201f6cb83d589b57815f1b28549e558896caa6d9d"}
+  ],
+  "provenance_notes": [
+    "Private source record digests were calculated for archival identification during documentation; source contents are not published.",
+    "Software/configuration digests and revisions are transcribed from the existing record, not newly measured on the phone.",
+    "Documentation base commits identify the repositories receiving this update, not proof of the live ROM image's binary provenance.",
+    "Exact live-image-to-public-release correspondence is undocumented; no reconstruction was attempted.",
+    "No binaries, credentials, targeting recipes or operational attestation modifications are included."
+  ]
+}

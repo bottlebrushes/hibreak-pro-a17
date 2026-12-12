@@ -41,6 +41,9 @@ messages. The painting is a public-domain work fetched from the Art Institute of
 - **Fingerprint** works (a bionic change keeps the MicroArray sensor's TEE calls working on Android 17).
 - Checked on the phone: Wi-Fi, Bluetooth, camera, sensors, vibration, sleep/wake, Google services (GApps). Mobile
   network, calls and SMS use Bigme's stock modem and vendor stack unchanged.
+- **Google Wallet tap to pay is verified working and in active use on the owner's configured Android 17 phone.**
+  See the [recorded successful setup](docs/WALLET-SUCCESS.md) for the historical sequence, component provenance
+  and scope. This is not a claim that the release image alone enables payments on every installation.
 
 Two variants:
 
@@ -106,9 +109,10 @@ then wipes `/data`.
 
 ## Known issues
 
-See **[KNOWN-ISSUES.md](KNOWN-ISSUES.md)**. The main ones: a single stock lock-screen frame (~50 ms) can flash when
-locking; Google Wallet tap-to-pay doesn't work (no hardware-backed attestation); the shade and controller start only
-after the first unlock after a reboot.
+See **[KNOWN-ISSUES.md](KNOWN-ISSUES.md)**. A single stock lock-screen frame (~50 ms) can flash when locking;
+the shade and controller start only after the first unlock after a reboot. The earlier blanket Wallet failure
+statement is superseded by the [verified working setup record](docs/WALLET-SUCCESS.md). Other banking-app and
+installation-specific restrictions can still apply.
 
 ## Privacy
 

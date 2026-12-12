@@ -28,9 +28,13 @@
 
 ## Google and payments
 
-- **Google Wallet tap-to-pay, some banking apps**: Play Integrity reports an unlocked bootloader and a custom ROM,
-  so apps that need "device" or "strong" integrity refuse to run or to add cards. There is no hardware-backed key
-  attestation for a custom system on this phone. The ROM ships no keybox or integrity spoofing.
+- **Google Wallet tap to pay is verified working and in active use** on the owner's configured Android 17
+  installation. This supersedes the earlier blanket failure statement and its unsupported blanket explanation
+  about hardware attestation. See [the success record](docs/WALLET-SUCCESS.md) for recorded components,
+  the successful reboot/checker/enrollment sequence and owner confirmation.
+- This outcome is specific to that configured installation, not a guarantee for a freshly flashed image or
+  every banking app. The release does not distribute keyboxes or the owner's private configuration. No new
+  device tests were performed for this documentation correction.
 - First sign-in on the GApps variant: Play services may need a few minutes after setup to finish its first updates.
 
 ## Fingerprint

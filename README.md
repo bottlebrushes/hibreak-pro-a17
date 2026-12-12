@@ -42,8 +42,9 @@ messages. The painting is a public-domain work fetched from the Art Institute of
 - Checked on the phone: Wi-Fi, Bluetooth, camera, sensors, vibration, sleep/wake, Google services (GApps). Mobile
   network, calls and SMS use Bigme's stock modem and vendor stack unchanged.
 - **Google Wallet tap to pay is verified working and in active use on the owner's configured Android 17 phone.**
-  See the [recorded successful setup](docs/WALLET-SUCCESS.md) for the historical sequence, component provenance
-  and scope. This is not a claim that the release image alone enables payments on every installation.
+  See the [recorded setup and instructions](docs/WALLET-SUCCESS.md) for the attestation-bypass stack, exact
+  versions, step-by-step sequence and scope. This is not a claim that the release image alone enables payments on
+  every installation.
 
 Two variants:
 
@@ -73,8 +74,9 @@ Downloads, checksums and release notes: [Releases](https://github.com/bottlebrus
 
 - **All data on the phone is erased** (bootloader unlock, and again when the image is installed). Back up first.
 - **Unlocking the bootloader is permanent in practice**: the phone shows an "orange state" warning at every boot.
-  Banking apps, Google Wallet tap-to-pay and other apps that require Play Integrity "strong" or "device" integrity
-  may refuse to work (see [Known issues](KNOWN-ISSUES.md)).
+  Apps that require Play Integrity "strong" or "device" integrity can refuse to work. Google Wallet does work with
+  the [documented module stack](docs/WALLET-SUCCESS.md); other banking apps may still refuse (see
+  [Known issues](KNOWN-ISSUES.md)).
 - **Bricking**: a wrong command can leave the phone unbootable. Staying in fastboot is almost always recoverable by
   flashing the stock images; flashing the wrong partitions (`nvram`, `nvdata`, `protect*`, `proinfo`, `seccfg`,
   `preloader`, `lk`) can lose the IMEI or calibration for good. The scripts here never touch those partitions.

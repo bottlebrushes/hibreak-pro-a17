@@ -1,18 +1,52 @@
-# Verified working Wallet setup: historical record
+# Verified working Google Wallet setup
 
-Recorded 2026-12-12. **Google Wallet tap to pay works on the owner's existing Bigme HiBreak Pro Android 17 setup and is in active use.** The owner explicitly confirmed both successful verification and continuing use. This is an established outcome, not a hypothesis awaiting another test.
+Recorded 2026-12-12. **Google Wallet tap to pay works on the owner's existing Bigme HiBreak Pro Android 17
+installation and is in active use.** The owner explicitly confirmed both successful verification and continuing use.
+This is an established outcome, not a hypothesis awaiting another test.
 
-This document supersedes the earlier blanket statement that Wallet cannot work on this phone. It describes one configured installation; it does not claim that a freshly flashed release image has the same outcome without further setup, or that every banking app is supported.
+This document supersedes the earlier blanket statement that Wallet cannot work on this phone. It records the
+working configuration, the attestation-bypass stack that produced it and the order that worked. It describes one
+configured installation: a freshly flashed image still needs the stack below, and other banking apps are not covered.
 
-## Scope
+## Outcome and evidence
 
-Documentation and preservation only. No new builds, tests, integrity requests, enrollment attempts, device modifications or reboots were performed for this documentation change. Programmatic replication and additional validation are separate future tasks, not prerequisites for recording this success.
+The owner completed the final step after the assistant's connection dropped at bank verification.
 
-This is a sanitized historical record, not an attestation-bypass installation guide. Credential material, targeting recipes, identity-spoofing settings and operational attestation modifications are not distributed here.
+The assistant directly observed, on 7 December 2026:
 
-## Recorded software inventory
+1. A fresh request in **1nikolas Play Integrity API Checker** returned **BASIC, DEVICE and STRONG**. Both the
+   actual screen and the same request's JSON were checked.
+2. Wallet enrollment for the selected Chase Visa reached the issuer's terms and then
+   **"Your bank needs to verify it's you"**, instead of the earlier security rejection.
+3. The owner subsequently confirmed verified tap-to-pay status and active use.
 
-These identify the components present in the successful installation, not an instruction to install their latest versions. Source revisions are transcribed from the existing success record; they were not rebuilt or newly tested for this commit.
+This records **enrollment and tap-to-pay readiness**, not an observed payment at a terminal. The final verification
+method used by the owner was not observed.
+
+## How the attestation bypass works
+
+Play Integrity backs its device labels with key attestation. Keys generated in the TEE (or StrongBox) carry a
+certificate chain rooted at Google's key-attestation root, and the attested record includes verified-boot state, the
+verified boot key and hash, and OS/patch levels. An unlocked bootloader or a custom system normally changes those
+values, so DEVICE/STRONG fail and Wallet refuses to set up tap to pay.
+
+This installation keeps root and the unlocked bootloader. Three modules change what the checked apps see:
+
+- **BreZygisk** provides the Zygisk API under Magisk, so Magisk's own Zygisk stays disabled and only one
+  implementation is active.
+- **PlayIntegrityFork (PIFork)** supplies a certified Pixel 6a build identity and properties to the checked processes.
+- **TEESimulator** redirects key attestation for selected apps to an in-process reference KeyMint implementation. It
+  signs with a keybox whose chain Google currently trusts and reports a verified-boot digest computed from the
+  partitions.
+
+The net effect is that a rooted, unlocked GSI attests like a locked, certified device. That is the "bypass": the
+phone itself is still unlocked. The keybox is credential-like material, is required, and is not distributed here.
+
+## Recorded software and configuration
+
+These identify the components present in the successful installation, not an instruction to install their latest
+versions. Source revisions are transcribed from the existing success record; they were not rebuilt or newly tested
+for this commit.
 
 | Component | Recorded version / revision |
 | --- | --- |
@@ -21,82 +55,264 @@ These identify the components present in the successful installation, not an ins
 | Root | Magisk 31.1, versionCode31100; no KernelSU migration or kernel replacement |
 | BreZygisk | Magisk-compatible original build554; `5e2b4bb385356730d1b89b49a3a44d7d9740c344` |
 | PlayIntegrityFork | osm0sis v19; `a364a3079bdfbe4361de7df048fe94c1e2e8fa50` |
-| TEESimulator | JingMatrix v4.0 canary76; `06f9f2ee11b86c5144a1f345f70f8fb23cae4493`, with an existing local boot-hash repair retained |
+| TEESimulator | JingMatrix v4.0 canary76; `06f9f2ee11b86c5144a1f345f70f8fb23cae4493`, with the retained local boot-hash repair |
 | Diagnostic app | 1nikolas Play Integrity API Checker, `gr.nikolasspyr.integritycheck`, versionCode22; owner reinstalled it from Google Play |
 | SELinux | Enforcing in the recorded successful comparison |
 
-The local simulator repair was present before the final successful reboot. Its presence is part of the provenance; this documentation commit neither implements nor distributes that operational modification. It was not independently isolated as the cause of success.
-
 Machine-readable non-secret provenance and recorded checksums: [wallet-success-provenance.json](wallet-success-provenance.json).
 
-## Successful sequence
+### PlayIntegrityFork identity and switches
+
+Configuration file: `/data/adb/modules/playintegrityfix/custom.pif.prop`, published verbatim as
+[wallet/pifork-custom.pif.prop](wallet/pifork-custom.pif.prop).
+
+```text
+FINGERPRINT=google/bluejay_beta/bluejay:CANARY/ZP11.261016.008/16754936:user/release-keys
+DEVICE=bluejay          PRODUCT=bluejay_beta       MODEL=Pixel 6a
+DEVICE_INITIAL_SDK_INT=32
+SECURITY_PATCH=2026-11-05
+
+spoofBuild=1
+spoofProps=1
+spoofProvider=0
+spoofSignature=0
+spoofVendingFinger=1
+spoofVendingSdk=0
+```
+
+The embedded October16 build identifier is not the image's release date; existing official image metadata recorded a
+November4 release timestamp. The successful run did not replace this fingerprint merely because its build identifier
+looked older. An earlier Pixel 6a Android 17 fingerprint (`CP4A.261105.040.A1`) was in place before this one and is
+not part of the winning configuration.
+
+Recorded configuration SHA256:
+
+```text
+b26567ef4849da9a8215f68056658bb55b007bd4f22442873897bdda0c2d75f7
+```
+
+Recorded original `classes.dex` SHA256 (the file the winning run used):
+
+```text
+83c5ca09d9e86d49597a20f12832924500007e10e7c853b41b7ff63ec0070fcc
+```
+
+### TEESimulator configuration and local boot-hash repair
+
+- Preserve the existing `/data/adb/teesim/config.json`, persistent state, harvested state and key-encryption inputs.
+  This was **not a clean reinstall**. The retained configuration carried four target apps.
+- The credential was installed as **key67**, selected by `profiles.default.keybox`. The supplying thread verified the
+  accepted reload: four target UIDs acknowledged, `applied=1`, `failed=0`, with zero keys re-rooted during that
+  operation. The reload alone was not treated as proof of a passing verdict.
+- The recorded configuration SHA256 was `c13e370f93e9e0779284b0805667141c62195c490dfea5f02abd6dae5dcfe9d4`.
+- The selected credential's leaf certificate was recorded as expiring **2026-12-16 06:14:28 UTC**. That is a
+  historical validity bound, not a guarantee of lasting Google acceptance.
+- **Local modification:** [wallet/teesimulator-06f9f2e-boot-hash-fix.patch](wallet/teesimulator-06f9f2e-boot-hash-fix.patch)
+  changes `app/src/main/java/org/matrix/teesim/Harvester.kt`. It rejects the all-00 and all-FF 32-byte boot-hash
+  sentinels and keeps the existing AVB-digest fallback, computed over the `vbmeta`, `boot`, `vbmeta_system` and
+  `vbmeta_vendor` structs. It does **not** change the boot-key rules that pin the key-encryption key.
+  - Recorded effective boot hash: `9378b4e84f909445df8535953d9c773e69cb777542e79f68ec0f2833949f0c5f`.
+  - Build route: JDK 21, Gradle 9.8.0, `./gradlew --no-daemon --console=plain :app:dex` with Android SDK API 36 and
+    build-tools 36.0.0.
+  - Only `/data/adb/modules/teesim/classes.dex` was replaced; the native libraries and keybox were unchanged.
+    Original dex `90fdf7a41a58cc32b827ea8414c2eef987d66e453e54f22b337ddb411b113ba3`, patched dex
+    `fdfa8059cc00d2bc2652361a43d97e6e2317519b8e63de43e388fa35a167a224`.
+  - The module's `module.prop` labels this as a local fix:
+    `v4.0 (76-06f9f2e-release + local-boot-hash-fix)`.
+  - An upstream module update can overwrite `/data/adb/modules/teesim/classes.dex`; re-apply the patch after one.
+
+The exact final TeeSimulator JSON (target list order, keybox file name) was left on the phone and is **not
+transcribed** in this repository. The recorded target list had four packages at cutover: Play services, Play Store,
+Wallet and a key-attestation sample app. Do not rebuild the target list from that summary alone.
+
+## Setup, in the order that worked
+
+### 0. Prerequisites
+
+- This Android 17 image installed on the phone, with a bootloader-unlocked device and a Magisk-patched boot image
+  (see [INSTALL.md](INSTALL.md); the release image does not include the modules below).
+- adb with an authorised, root-capable shell.
+- Module ZIPs: BreZygisk built from tag `554`, PlayIntegrityFork v19, TEESimulator v4.0 canary76.
+- A keybox XML you are entitled to use.
+- The 1nikolas Play Integrity API Checker, installed from Google Play.
 
 ### 1. Preserve the existing installation
 
-The working sequence retained the existing ROM/kernel, Magisk installation, accounts and persistent key state. Existing rollback images and module-state backups were retained. No factory reset, ROM reflash, account reset or application-data wipe was part of this successful sequence.
+Keep Magisk, the existing ROM/kernel, accounts and Keystore state. Retain the rollback images and a module-state
+backup before changing the stack. The recorded capture covered `boot_a`, `boot_b`, `init_boot_a` and `init_boot_b`,
+with matching partition/phone-copy/Mac-copy hashes. Private module state stayed on the phone and is not published.
 
-The backups included both slots' boot and init_boot images and a device-local module-state archive. Personal backups and their contents are deliberately not included in this repository. Historical copy verification did not establish that a future restore would boot.
+A future restore was not tested; the copies were verified as copies.
 
-### 2. Retain the final component set
+### 2. Magisk: one Zygisk implementation
 
-The successful installation used the versions listed above, rather than a migration to another root implementation or a stack of all the suggested alternatives. Existing simulator state and its local repair were retained. Credential handling was performed separately and no private credential material is included here.
+Use Magisk 31.1. In Magisk's settings:
 
-An experimental Android 17 signature-hook compatibility change had returned BASIC only and was rolled back before the successful reboot. The successful run used the restored original PIF DEX. Its recorded checksum is preserved in the provenance file.
+- **Disable built-in Zygisk** (BreZygisk provides it instead).
+- **Enable Enforce DenyList.**
+- The recorded DenyList contained Wallet (`com.google.android.apps.walletnfcrel`); it did not contain Play services
+  (`com.google.android.gms`).
 
-### 3. Use the Play-installed checker as the acceptance surface
+Check the stored settings:
 
-The owner reinstalled the selected checker through Google Play. Recorded responses then reported `PLAY_RECOGNIZED` and `LICENSED`.
+```sh
+adb shell su -c "magisk --sqlite \"SELECT key,value FROM settings WHERE key IN ('zygisk','denylist');\""
+# key=zygisk|value=0
+# key=denylist|value=1
+```
 
-Before the final reboot, that checker still reported BASIC only while a separate Play Store diagnostic reported all three integrity labels. The Store result was not counted as satisfying the selected-checker acceptance requirement.
+### 3. Install BreZygisk
 
-### 4. Reboot once with the configuration unchanged
+Build the module from the pinned source instead of using the labelled release ZIP:
 
-A preservation baseline was recorded before one controlled reboot. After boot completed, the owner-supplied device credential was entered privately through the normal lock screen. A USB-mode chooser was dismissed without changing the USB mode.
+```sh
+git clone https://github.com/rrr333nnn333/BreZygisk.git
+git -C BreZygisk checkout 5e2b4bb385356730d1b89b49a3a44d7d9740c344   # tag 554
+make -C BreZygisk clean   NDK_PATH=<android-ndk-r29-beta1>
+make -C BreZygisk release -j"$(nproc)" NDK_PATH=<android-ndk-r29-beta1>
+```
 
-The historical post-boot observations confirmed the expected module processes/mappings, running Keystore/simulator and SELinux Enforcing. These observations were already recorded; they were not repeated for this documentation commit.
+The upstream Makefile pins NDK `29.0.13113456` (r29-beta1). The recorded build used a
+`BreZygisk-v1.0.0-1-1-5e2b4bb-release.zip` with SHA-256
+`1d82ae882589ee829aef39b6509ef05a50c931a0b25c54a7b4fc35bfe5793dfa`. It is unsigned: absent signing keys produce
+empty `machikado.*` and `misaki.sig` files, and the installer verifies only presence plus SHA-256 sidecars. Install
+the ZIP through the Magisk app (Magisk versionCode ≥ 26402). The installer rejects recovery installs and disables
+other Zygisk module directories (`zygisksu`, `zygisknextsu`, `yukizygisk`, `onyxzygisk`, `brezygisk`) so only one
+implementation is active. The built module installs as `rezygisk`.
 
-### 5. Observe the fresh three-pass result
+After the reboot in step 6, verify the running implementation rather than the install result:
 
-One fresh request in the selected checker after reboot returned:
+```sh
+adb shell su -c 'ps -A | grep -E "zygisk|teesim"'
+# zygisk-ptrace64 monitor, zygiskd64, zygiskd32, teesim
+adb shell su -c 'for p in $(pidof zygote) $(pidof zygote64); do grep -i zygisk /proc/$p/maps; done'
+```
+
+Both zygotes showed the BreZygisk loader and the PIFork companion mappings. The module directory name `rezygisk`
+does not mean a second implementation is active.
+
+### 4. Install and configure PlayIntegrityFork
+
+Install osm0sis PlayIntegrityFork v19 (module `playintegrityfix`). If an Android 17 signature-hook experiment was
+tried earlier, restore the original `classes.dex` first; the winning run used the original DEX with
+`spoofSignature=0`.
+
+Copy [wallet/pifork-custom.pif.prop](wallet/pifork-custom.pif.prop) to
+`/data/adb/modules/playintegrityfix/custom.pif.prop` and confirm the recorded SHA-256
+`b26567ef4849da9a8215f68056658bb55b007bd4f22442873897bdda0c2d75f7`. The recorded application restarted
+`com.google.android.gms.unstable` and `com.android.vending` on next use; the reboot below completes the switch.
+
+### 5. Install TEESimulator and apply the local boot-hash fix
+
+Install JingMatrix TEESimulator v4.0 canary76 (module `teesim`). Then, keeping the existing data directory:
+
+1. Apply [the local boot-hash patch](wallet/teesimulator-06f9f2e-boot-hash-fix.patch) to the pinned source and build
+   `:app:dex` (or use a `classes.dex` with the recorded patched digest), then place it at
+   `/data/adb/modules/teesim/classes.dex`. Leaving the upstream dex in place keeps the all-FF sentinel behavior and
+   is not the recorded configuration.
+2. Put the keybox XML in the simulator's data directory and select it with `profiles.default.keybox`. The recorded
+   selection was **key67**; the file itself is credential material and is not published.
+3. Keep `mode: generation`, the 2026-11-05 patch levels and the Pixel 6a/bluejay identity. Keep the retained target
+   list rather than rebuilding it from memory.
+4. Reload the configuration. The recorded acknowledgement was
+   `Control: ack epoch=… ok=true applied=1 failed=0` and `ReAttest: 0 pre-existing target key(s) to re-root across …
+   uid(s)`. The exact trigger used for the reload (app control surface or daemon control socket) was **not
+   recorded**; the acknowledgement was.
+
+Do not delete protected keys or wipe Play services/Wallet data as part of this step. The successful sequence did
+neither.
+
+### 6. Reboot once, with the configuration unchanged
+
+This was the last controlled change before the checker passed. A read-only query first found no existing APP keys
+with ATTEST_KEY purpose across all lifecycle states, a conservative preflight against the pinned daemon's startup
+purge selector.
+
+1. Reboot once.
+2. Wait for boot completion and verify the boot ID changed
+   (`adb shell cat /proc/sys/kernel/random/boot_id`).
+3. Unlock normally with the owner's PIN, entered privately.
+4. Dismiss the USB-mode sheet without changing the USB mode.
+5. Verify BreZygisk/PIF start-up, the TEESimulator/Keystore processes, the Magisk settings and SELinux.
+
+```sh
+adb shell getenforce        # Enforcing
+adb shell su -c "magisk --sqlite \"SELECT key,value FROM settings WHERE key IN ('zygisk','denylist');\""
+adb shell su -c 'ps -A | grep -E "zygisk|teesim"'
+```
+
+### 7. Accept the checker result
+
+Open `gr.nikolasspyr.integritycheck` and press **CHECK once** after the reboot. The observed response was:
 
 ```text
-PLAY_RECOGNIZED
-LICENSED
-SDK37
+Request timestampMillis: 1796620886293
+App recognition: PLAY_RECOGNIZED
+Licensing: LICENSED
+SDK version: 37
+
 MEETS_BASIC_INTEGRITY
 MEETS_DEVICE_INTEGRITY
 MEETS_STRONG_INTEGRITY
 ```
 
-Both the actual three-green-check screen and that same request's JSON response were observed. This was not a substituted Store diagnostic or a fabricated result.
+The screen showed three green checks. The same request's JSON was inspected without issuing another request.
 
-**The reboot was the last controlled change before the successful check.** The exact cache/process/backend mechanism was not established. The evidence supports the successful sequence, not a universal claim that rebooting is always sufficient.
+Before this reboot the same app still returned BASIC only, while a separate Play Store diagnostic returned all
+three labels. The Store result was not counted as satisfying the acceptance requirement. The reboot was the last
+controlled change; which cache, process restart or backend state changed was not isolated. Read the sequence as
+"this reboot completed the setup", not "a reboot is always required or sufficient".
 
-### 6. Complete normal Wallet enrollment and issuer verification
+### 8. Enroll the card and complete issuer verification
 
-With that configuration unchanged, the observed UI sequence was:
+With the passing stack untouched, the observed wallet sequence was:
 
-1. Open Wallet and choose **Add to Wallet → Payment card**.
-2. Select the intended existing card and enter its security code privately.
-3. Use **More → Save and continue**.
-4. Review and accept the issuer's digital-wallet terms.
-5. Reach **Your bank needs to verify it's you**, rather than the earlier device-security rejection.
+1. Open Wallet.
+2. **Add to Wallet → Payment card**.
+3. Choose the saved card (recorded as the Chase Visa ending 2799).
+4. Enter its security code privately.
+5. Use **More**, then **Save and continue**.
+6. Read and accept the issuer's digital-wallet terms. The recorded Chase terms stated no additional fee for adding
+   or using the card in a wallet.
+7. Reach **"Your bank needs to verify it's you."**
 
-The assistant's connection dropped at issuer verification. The owner subsequently confirmed that verification succeeded, then explicitly confirmed that tap to pay was working and in active use. The final verification channel was not recorded. No payment-card identifiers, contact destinations or verification codes are published.
+The form was submitted once; an earlier Back action had cancelled an unsubmitted form, so reopening it was UI
+recovery, not a second submitted enrollment. Chase offered SMS and email verification. The Mac disconnected while
+email was being selected, before Continue was pressed to request a code. The owner subsequently completed
+verification privately and confirmed tap to pay. The owner's verification channel was **not recorded**.
 
-## What the success does and does not establish
+## What was not part of the winning configuration
 
-- **Established:** this specific Android 17 setup is verified working for Wallet tap to pay and is actively used by its owner.
-- **Directly recorded:** the fresh selected-checker three-pass result and subsequent progression into issuer verification.
-- **Historical preservation comparison:** pre-existing protected-key metadata and algorithm metadata were unchanged after the reboot/checker sequence; recorded accounts and configuration/policy hashes were preserved. A diagnostic key regenerated and one new AES key appeared, so the entire database was not claimed to be byte-identical.
-- **Not recorded:** the owner's exact final issuer-verification method, a new preservation snapshot after that final step, or a separately instrumented terminal transaction. These omissions do not negate the owner's confirmed working outcome.
-- **Not claimed:** universal compatibility, permanent Google acceptance, or a bit-for-bit match between the configured live installation and a freshly flashed public release image.
+Do not add these because they appeared earlier in the investigation:
 
-## Distinguish the working state from abandoned experiments
+- No KernelSU migration, kernel compilation/replacement or ROM reflash.
+- No AlwaysStrong, Specter, Tricky Addon, HMA-OSS or TEESimulator-RS migration. The `tricky_store` module (Tricky
+  Store OSS) was present but disabled at cutover; the working stack did not use it.
+- No legacy `spoofVendingSdk=1` route.
+- No retained experimental Android17 signature-hook DEX. That trial returned BASIC only and was rolled back to the
+  original DEX and `spoofSignature=0` before the successful reboot.
+- No factory reset, Play services/Wallet data wipe or deliberate deletion of existing protected keys.
+- No claim that a generic Play Store STRONG result alone proves Wallet activation.
 
-The successful sequence did not require a KernelSU migration, kernel compilation/replacement, ROM reflash, or migration to the other suggested module stacks. The experimental signature-hook candidate was rolled back. Earlier failures and the temporary connection blocker are historical records, not the current Wallet outcome.
+## Limits, maintenance and risks
 
-Do not change a working installation merely to test another proposed recipe. No additional testing is requested by this document.
+- **Keybox:** this setup depends on a keybox Google currently trusts. Revocation or expiry breaks it; the recorded
+  leaf certificate expired 2026-12-16 06:14:28 UTC. Keep a replacement path in mind, but do not rotate a working
+  keybox merely to test another one.
+- **Module updates:** re-apply the TEESimulator boot-hash patch after any update that replaces `classes.dex`. Keep the
+  existing simulator state and key-encryption inputs when updating.
+- **Fingerprint and verdicts:** Google can change acceptance at any time. A newer fingerprint, module or device
+  identity is not automatically better than the pinned combination.
+- **Preservation evidence:** after the reboot and checker request, all 77 pre-existing protected keys kept identical
+  recorded metadata and algorithm metadata; all four accounts remained (three Google, one Duolingo); recorded
+  module/configuration and SELinux-policy hashes were unchanged. The Store regenerated its permitted diagnostic
+  alias and GMS added one AES key, giving 79 total, so the database was not claimed byte-identical. Metadata
+  equality is not proof of every key's cryptographic usability.
+- **Not recorded:** a new preservation snapshot after the owner's final issuer verification, a separately
+  instrumented terminal payment, and the exact final TeeSimulator JSON. These omissions do not negate the owner's
+  confirmed working outcome.
+- **Not claimed:** universal compatibility, permanent Google acceptance, or a bit-for-bit match between this
+  configured installation and a freshly flashed public release image.
 
 ## Existing ROM build and installation documentation
 
@@ -110,8 +326,39 @@ The ROM source, manifests and scripts remain in their existing canonical locatio
 - [Rollback guide](ROLLBACK.md)
 - [Existing release and checksums](https://github.com/bottlebrushes/hibreak-pro-a17/releases/tag/v17.0-hibreak.1)
 
-These are references, not instructions to reflash the working phone. Existing installation and rollback procedures can erase data; they are not a preservation-oriented Wallet maintenance procedure. No scripts or releases were changed by this documentation update.
+These are references, not instructions to reflash the working phone. They cover the ROM; the Wallet modules above
+are installed on top of it through Magisk. No scripts or releases were changed by this documentation update.
+
+## Evidence index
+
+Published with this record (non-secret allowlist):
+
+- [wallet-success-provenance.json](wallet-success-provenance.json) — versions, revisions, checksums, settings.
+- [wallet/pifork-custom.pif.prop](wallet/pifork-custom.pif.prop) — the exact PIFork configuration.
+- [wallet/teesimulator-06f9f2e-boot-hash-fix.patch](wallet/teesimulator-06f9f2e-boot-hash-fix.patch) — the local
+  boot-hash repair.
+- [wallet/brezygisk-original554-build.txt](wallet/brezygisk-original554-build.txt) — the recorded source build,
+  toolchain and artifact hash.
+
+The raw audit artifacts remain in the private evidence workspace (not this repository), under
+`wallet-audit/execution-20261120T045558Z/`:
+
+- `r1-controlled-reboot-receipt.json` — the single reboot and boot-ID change.
+- `r1-reboot-startup-preflight.json` — startup key-preservation preflight.
+- `r1-reboot-injection.json` — actual loader/zygote state and Magisk settings.
+- `r1-reboot-checker-result.json` — fresh three-pass UI and response JSON.
+- `r1-reboot-preservation.json` — metadata/account/configuration comparisons and limits.
+- `r1-reboot-final.json` — snapshot after the successful checker request.
+- `r1-post-reboot-wallet-before.json` — pre-enrollment snapshot.
+- `r1-post-reboot-wallet-issuer-verification.json` — progression to issuer verification.
+
+The final tap-to-pay confirmation is the owner's message in the source conversation. The longer historical
+investigation is in its private `bigme-wallet-preflight.md` evidence ledger; its earlier failure and
+connection-blocker entries predate that confirmation.
 
 ## Publication boundary
 
-The allowlist for this update is this report, its hand-selected non-secret provenance file and documentation links/status corrections. The original workspace was not copied into Git. PINs, card details, verification codes, account data, keyboxes/private keys, Keystore databases, device-specific provisioning, personal logs and binary backups are excluded.
+This is a sanitized record plus the operational instructions needed to rebuild the stack. The allowlist is this
+document, the three files under `wallet/`, the provenance JSON, and documentation links/status corrections. PINs,
+card details, verification codes, account data, keyboxes/private keys, Keystore databases, device-specific
+provisioning, personal logs and binary backups are excluded. The original workspace was not copied into Git.

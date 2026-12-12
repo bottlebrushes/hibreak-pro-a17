@@ -17,6 +17,7 @@ licences and terms:
 | Google Mobile Services and Google apps (**GApps variant only**) | Evolution X's `vendor/gms` | **Proprietary, Google's terms.** Not licensed by us. Shipped as Evolution X and most custom ROMs ship it; the vanilla variant leaves it out |
 | Bigme XRZ e-ink waveform file `/system/eink_key` | Copied unmodified from Bigme's publicly distributed stock HiBreak Pro firmware (sha256 `69804441c70e866d81e0a80dfb762a993076c1325e41aee1d604925c20f977a1`) | **Bigme's, proprietary.** Not ours; included because the stock panel driver needs it on a non-stock system. It is not in `source/` |
 | Lock-screen paintings | Downloaded at run time from the Art Institute of Chicago API (public-domain works only) | Public domain (CC0 data) |
+| Local TEESimulator boot-hash fix (`docs/wallet/teesimulator-06f9f2e-boot-hash-fix.patch`) | Derived from [JingMatrix/TEESimulator](https://github.com/JingMatrix/TEESimulator) commit `06f9f2ee11b86c5144a1f345f70f8fb23cae4493` | **GPL-3.0**; the patch is ours, the code it changes keeps its licence |
 
 What is **not** included anywhere here: Bigme's kernel, vendor, boot or modem images (they stay on your phone),
 Bigme's apps, or any decoded vendor app.

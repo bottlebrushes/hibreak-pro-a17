@@ -30,11 +30,12 @@
 
 - **Google Wallet tap to pay is verified working and in active use** on the owner's configured Android 17
   installation. This supersedes the earlier blanket failure statement and its unsupported blanket explanation
-  about hardware attestation. See [the success record](docs/WALLET-SUCCESS.md) for recorded components,
-  the successful reboot/checker/enrollment sequence and owner confirmation.
-- This outcome is specific to that configured installation, not a guarantee for a freshly flashed image or
-  every banking app. The release does not distribute keyboxes or the owner's private configuration. No new
-  device tests were performed for this documentation correction.
+  about hardware attestation. The [setup record and instructions](docs/WALLET-SUCCESS.md) list the attestation-bypass
+  stack, exact versions, the successful reboot/checker/enrollment sequence and owner confirmation.
+- The stack (Magisk + BreZygisk + PlayIntegrityFork + TEESimulator with a keybox) is **not part of the release
+  image**; a fresh install needs it before Wallet's security check passes. The outcome is specific to that
+  configured installation, not a guarantee for every banking app. The release does not distribute keyboxes or the
+  owner's private configuration. No new device tests were performed for this documentation correction.
 - First sign-in on the GApps variant: Play services may need a few minutes after setup to finish its first updates.
 
 ## Fingerprint

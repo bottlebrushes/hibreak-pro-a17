@@ -1,0 +1,99 @@
+BreZygisk original554 source build
+===================================
+
+Recorded for the verified Android 17 Wallet setup. This is a historical build record,
+not new automation: it preserves the exact source, toolchain and artifact digest of the
+BreZygisk module installed on the working phone.
+
+Artifact
+--------
+ZIP: BreZygisk-v1.0.0-1-1-5e2b4bb-release.zip
+SHA-256: 1d82ae882589ee829aef39b6509ef05a50c931a0b25c54a7b4fc35bfe5793dfa
+
+This ZIP was built locally from the pinned source below; the GitHub release ZIP
+labelled 554 was not used.
+
+Exact sources
+-------------
+- BreZygisk repository: https://github.com/rrr333nnn333/BreZygisk.git
+- Git commit/tag: 5e2b4bb385356730d1b89b49a3a44d7d9740c344 (tag 554)
+- Source checkout: source/ (detached at the commit above; tracked tree clean)
+- PLTI submodule: https://github.com/PerformanC/PLTI
+  gitlink  ffbffaa9177bbb8ceede5bb120239a7ce0041c04
+- CSOLoader submodule: https://github.com/ThePedroo/CSOLoader
+  gitlink  0d29278cf60a3c38850dde3eaf07b0ffc3241f03
+
+Toolchain and build
+-------------------
+- Upstream Makefile pins NDK_VERSION=29.0.13113456.
+- Download: https://dl.google.com/android/repository/android-ndk-r29-beta1-linux.zip
+- NDK package SHA-1: ec2d8801e42009edf66be853c1bab9ba216378f9
+- NDK package SHA-256: 0bbaf4d0632152dcdcf3d0a5d385c760949898c88488375b18971dd669094388
+- NDK source.properties: Pkg.Revision=29.0.13113456-beta1
+- Clang: Android (13065274, +pgo, +bolt, +lto, +mlgo, based on r547379),
+  clang version 20.0.0, LLVM revision b718bcaf8c198c82f3021447d943401e3ab5bd54
+- API_LEVEL=25; ARCHS=arm64-v8a armeabi-v7a x86 x86_64 (Makefile defaults)
+- Build command:
+  make -C source clean NDK_PATH="$PWD/toolchain/android-ndk-r29-beta1"
+  make -C source release -j$(nproc) NDK_PATH="$PWD/toolchain/android-ndk-r29-beta1"
+- No source patches, backports, or signing keys were supplied.
+- The detached checkout has no upstream/main ref, so the unmodified Makefile fallback
+  produced version code 1-1 and the artifact name shown above.
+
+Verification performed
+----------------------
+- ZIP contains zygiskd and libzygisk/libzygisk_ptrace for all four requested ABIs:
+  arm64-v8a, armeabi-v7a, x86_64, and x86.
+- Static ELF inspection identifies each binary as the expected Android ARM, ARM32,
+  x86_64, or x86 ELF and Android linker target.
+- ZIP per-file SHA-256 sidecars verified: 98 files checked, 0 mismatches.
+- zygiskd strings and source implementation include Magisk, KernelSU, and APatch root
+  implementations; this is not the KSU-only release artifact.
+
+Installer and runtime side effects (source-verified)
+----------------------------------------------------
+- Magisk app install is supported when MAGISK_VER_CODE >= 26402; built-in Magisk
+  Zygisk must be disabled. The installer rejects recovery installs.
+- customize.sh touches /data/adb/modules/{zygisksu,zygisknextsu,yukizygisk,onyxzygisk,brezygisk}/disable
+  when those module directories exist.
+- It extracts module files under the selected module path, copies rezygisk.sh to
+  /data/adb/service.d/, saves module.prop as module.prop.bak, creates bin/webroot and
+  ABI-dependent lib/lib64 trees, applies permissions, and may write
+  ro.maple.enable=0 for Huawei Maple devices.
+- post-fs-data.sh removes/recreates /data/adb/rezygisk, restores module.prop from its
+  backup, may manually trigger other enabled Magisk module hooks, and starts the
+  selected ptrace monitor. service.sh similarly may trigger other Magisk module service
+  hooks; if built-in Zygisk remains enabled it only marks the module description with a
+  warning and exits.
+- If the module is disabled, service.d/rezygisk.sh restores module.prop from
+  module.prop.bak. uninstall.sh removes /data/adb/rezygisk and that service.d hook, then
+  removes service.d only if empty.
+
+Unsigned build handling (source-verified)
+-----------------------------------------
+- source/Makefile:107-113 explicitly selects scripts/sign.py --no-sign when
+  module/private_key is absent; this is the upstream build path used here.
+- source/scripts/sign.py:150-165 explicitly creates empty machikado.* files, computes
+  their SHA-256 sidecars, creates empty misaki.sig, and returns success.
+- source/module/src/verify.sh:11-38,41-50 checks file presence and SHA-256 sidecars only;
+  it has no Ed25519/machikado/misaki signature verification.
+- source/module/src/customize.sh:164-203 extracts the selected ABI's machikado file
+  through that hash-only extract helper; misaki.sig is not extracted by the installer.
+- Therefore the ZIP is installable through the normal supported Magisk path (subject to
+  its root/version/API/architecture checks) without bypassing any check: empty signature
+  material does not fail closed.
+
+Limitations
+-----------
+- This is an unsigned local build: absent private/public signing keys cause empty
+  machikado.* and misaki.sig files. Integrity sidecars are present and verified, but
+  production signature trust is not provided. No private key was imported, exported, or
+  acquired.
+- Verification was static/source-level. The on-device runtime was verified later as
+  recorded in WALLET-SUCCESS.md (monitor, 32-bit and 64-bit daemons, and the loader
+  mappings in both zygotes after the successful reboot).
+
+Recorded artifact digests
+-------------------------
+1d82ae882589ee829aef39b6509ef05a50c931a0b25c54a7b4fc35bfe5793dfa  BreZygisk-v1.0.0-1-1-5e2b4bb-release.zip
+0bbaf4d0632152dcdcf3d0a5d385c760949898c88488375b18971dd669094388  toolchain/android-ndk-r29-beta1-linux.zip

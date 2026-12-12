@@ -1,0 +1,113 @@
+diff --git a/app/src/main/java/org/matrix/teesim/Harvester.kt b/app/src/main/java/org/matrix/teesim/Harvester.kt
+index 38137bb..75d30cd 100644
+--- a/app/src/main/java/org/matrix/teesim/Harvester.kt
++++ b/app/src/main/java/org/matrix/teesim/Harvester.kt
+@@ -147,15 +147,15 @@ object Harvester {
+      * override when one is active, else the real captured bytes. Unlike a plain read of the
+      * override map, this includes a genuinely captured value, so ro.boot.vbmeta.digest tracks the
+      * attested verifiedBootHash even on a device whose bootloader never populated the property
+-     * (#228). A field whose presented value is not a real 32-byte value is skipped — we never write
+-     * an all-zero prop.
++     * (#228). Unavailable boot values are skipped: an all-zero value or an all-FF boot hash
++     * must not be published as a measured digest.
+      */
+     fun bootPropValues(h: Record): Map<String, String> = buildMap {
+         h.effectiveBootKey()
+             .takeIf { isUsableBootValue(it) }
+             ?.let { put(BOOT_PROP.getValue("verifiedBootKey"), it.toHex()) }
+         h.effectiveBootHash()
+-            .takeIf { isUsableBootValue(it) }
++            .takeIf { isUsableBootHash(it) }
+             ?.let { put(BOOT_PROP.getValue("verifiedBootHash"), it.toHex()) }
+     }
+ 
+@@ -422,8 +422,8 @@ object Harvester {
+      */
+     private fun validOverride(field: String, value: String): Boolean =
+         when (field) {
+-            "verifiedBootKey",
+-            "verifiedBootHash" -> hexBytes(value) != null
++            "verifiedBootKey" -> hexBytes(value) != null
++            "verifiedBootHash" -> hexBytes(value)?.let { isUsableBootHash(it) } == true
+             "attestationSecurityLevel",
+             "keymasterSecurityLevel" -> value.toIntOrNull() in 0..2
+             "attestationVersion",
+@@ -522,7 +522,7 @@ object Harvester {
+                                     existing.verifiedBootKey
+                                 else fresh.verifiedBootKey,
+                             verifiedBootHash =
+-                                if (isUsableBootValue(fresh.verifiedBootHash))
++                                if (isUsableBootHash(fresh.verifiedBootHash))
+                                     fresh.verifiedBootHash
+                                 else existing.verifiedBootHash,
+                             // When we keep existing's real captured boot value instead of fresh's,
+@@ -534,8 +534,8 @@ object Harvester {
+                                     !(k == "verifiedBootKey" &&
+                                         isUsableBootValue(existing.verifiedBootKey)) &&
+                                         !(k == "verifiedBootHash" &&
+-                                            !isUsableBootValue(fresh.verifiedBootHash) &&
+-                                            isUsableBootValue(existing.verifiedBootHash))
++                                            !isUsableBootHash(fresh.verifiedBootHash) &&
++                                            isUsableBootHash(existing.verifiedBootHash))
+                                 },
+                         )
+                     } else {
+@@ -595,19 +595,23 @@ object Harvester {
+             }
+         }
+ 
+-        if (!isUsableBootValue(effective.verifiedBootHash)) {
++        if (!isUsableBootHash(effective.verifiedBootHash)) {
+             val fresh = overrides["verifiedBootHash"]
+             // fresh.editable is true only for the random fallback; a computed digest
+             // (editable=false) is left live so it follows an OTA that changes the real vbmeta.
+             if (fresh != null && fresh.editable) {
+-                prior.overrides["verifiedBootHash"]?.let { persisted ->
+-                    if (fresh != persisted) {
+-                        overrides = overrides + ("verifiedBootHash" to persisted)
+-                        SystemLogger.info(
+-                            "Harvester: reused the persisted verifiedBootHash (this harvest fell back to a random value)"
+-                        )
++                prior.overrides["verifiedBootHash"]
++                    ?.takeIf { persisted ->
++                        hexBytes(persisted.value)?.let { isUsableBootHash(it) } == true
++                    }
++                    ?.let { persisted ->
++                        if (fresh != persisted) {
++                            overrides = overrides + ("verifiedBootHash" to persisted)
++                            SystemLogger.info(
++                                "Harvester: reused the persisted verifiedBootHash (this harvest fell back to a random value)"
++                            )
++                        }
+                     }
+-                }
+             }
+         }
+         return if (overrides === effective.overrides) effective
+@@ -1312,7 +1316,7 @@ object Harvester {
+      * hash — the honest captured value stands.
+      */
+     private fun bootHashOverride(raw: ByteArray): BootOverride? {
+-        if (isUsableBootValue(raw)) return null
++        if (isUsableBootHash(raw)) return null
+         VbMeta.computeDigest()?.let {
+             SystemLogger.info(
+                 "Harvester: boot hash TEE reported none; using the vbmeta digest computed from partitions"
+@@ -1345,6 +1349,17 @@ object Harvester {
+     private fun isUsableBootValue(v: ByteArray?): Boolean =
+         v != null && v.size == 32 && v.any { it.toInt() != 0 }
+ 
++    /** Reject unavailable-boot sentinels without changing the boot-key rules that pin the KEK. */
++    private fun isUsableBootHash(v: ByteArray): Boolean {
++        if (v.size != 32) return false
++        val first = v[0]
++        if (first.toInt() != 0 && first.toInt() != -1) return true
++        for (i in 1 until v.size) {
++            if (v[i] != first) return true
++        }
++        return false
++    }
++
+     /** Parse 64 hex chars into 32 non-zero bytes, or null. */
+     private fun hexBytes(s: String): ByteArray? {
+         val h = s.trim().removePrefix("0x")

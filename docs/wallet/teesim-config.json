@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "profiles": {
+    "default": {
+      "keybox": "keybox-20261207-key67.xml",
+      "mode": "generation",
+      "patchLevel": {
+        "system": "2026-11-05",
+        "vendor": "2026-11-05",
+        "boot": "2026-11-05"
+      },
+      "osVersion": "170000",
+      "brand": "google",
+      "device": "bluejay",
+      "product": "bluejay",
+      "manufacturer": "Google",
+      "model": "Pixel 6a",
+      "serial": "",
+      "imei": "",
+      "meid": "",
+      "imei2": "",
+      "apps": [
+        "com.google.android.gms",
+        "com.android.vending",
+        "com.google.android.apps.walletnfcrel",
+        "io.github.vvb2060.keyattestation"
+      ]
+    }
+  }
+}

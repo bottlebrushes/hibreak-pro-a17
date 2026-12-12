@@ -42,9 +42,9 @@ messages. The painting is a public-domain work fetched from the Art Institute of
 - Checked on the phone: Wi-Fi, Bluetooth, camera, sensors, vibration, sleep/wake, Google services (GApps). Mobile
   network, calls and SMS use Bigme's stock modem and vendor stack unchanged.
 - **Google Wallet tap to pay is verified working and in active use on the owner's configured Android 17 phone.**
-  See the [recorded setup and instructions](docs/WALLET-SUCCESS.md) for the attestation-bypass stack, exact
-  versions, step-by-step sequence and scope. This is not a claim that the release image alone enables payments on
-  every installation.
+  See the [recorded setup and instructions](docs/WALLET-SUCCESS.md) for the attestation-bypass stack, pinned
+  payloads, exact configurations, step-by-step sequence and scope. This is not a claim that the release image alone
+  enables payments on every installation.
 
 Two variants:
 

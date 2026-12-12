@@ -26,6 +26,11 @@
       "repository": "https://github.com/osm0sis/PlayIntegrityFork",
       "version": "v19",
       "commit": "a364a3079bdfbe4361de7df048fe94c1e2e8fa50",
+      "module_zip": {
+        "url": "https://github.com/osm0sis/PlayIntegrityFork/releases/download/v19/PlayIntegrityFork-v19.zip",
+        "bytes": 341951,
+        "sha256": "83b4d5f32743805c5b5a69361d73b8ab9c095325e24f20711afa1abea837b58f"
+      },
       "recorded_original_dex_sha256": "83c5ca09d9e86d49597a20f12832924500007e10e7c853b41b7ff63ec0070fcc",
       "recorded_configuration_sha256": "b26567ef4849da9a8215f68056658bb55b007bd4f22442873897bdda0c2d75f7"
     },
@@ -33,8 +38,13 @@
       "repository": "https://github.com/JingMatrix/TEESimulator",
       "version": "v4.0 canary76 with retained local boot-hash repair",
       "commit": "06f9f2ee11b86c5144a1f345f70f8fb23cae4493",
+      "module_zip": {
+        "url": "https://github.com/JingMatrix/TEESimulator/releases/download/canary-76/TEESimulator-v4.0-76-06f9f2e-Release.zip",
+        "bytes": 18160200,
+        "sha256": "eb9af65a50f44bb4c887aeee7a2c110988cd54835ce80667488d09957aa3b376"
+      },
       "recorded_configuration_sha256": "c13e370f93e9e0779284b0805667141c62195c490dfea5f02abd6dae5dcfe9d4",
-      "configuration_and_credential_contents": "not distributed"
+      "configuration_and_credential_contents": "configuration published; keybox contents not distributed"
     },
     "checker": {
       "repository": "https://github.com/1nikolas/play-integrity-checker-app",
@@ -51,6 +61,7 @@
     "brezygisk_build": {
       "zip_name": "BreZygisk-v1.0.0-1-1-5e2b4bb-release.zip",
       "zip_sha256": "1d82ae882589ee829aef39b6509ef05a50c931a0b25c54a7b4fc35bfe5793dfa",
+      "published_zip": "docs/wallet/artifacts/BreZygisk-v1.0.0-1-1-5e2b4bb-release.zip",
       "ndk": "29.0.13113456 (r29-beta1)",
       "ndk_zip_sha256": "0bbaf4d0632152dcdcf3d0a5d385c760949898c88488375b18971dd669094388",
       "build_command": "make -C source clean NDK_PATH=<ndk>; make -C source release -j$(nproc) NDK_PATH=<ndk>",
@@ -60,6 +71,7 @@
     "play_integrity_fork_settings": {
       "config_file": "/data/adb/modules/playintegrityfix/custom.pif.prop",
       "published_copy": "docs/wallet/pifork-custom.pif.prop",
+      "sha256": "b26567ef4849da9a8215f68056658bb55b007bd4f22442873897bdda0c2d75f7",
       "fingerprint": "google/bluejay_beta/bluejay:CANARY/ZP11.261016.008/16754936:user/release-keys",
       "device": "bluejay",
       "product": "bluejay_beta",
@@ -75,6 +87,22 @@
         "spoofVendingSdk": 0
       }
     },
+    "teesimulator_config": {
+      "published_file": "docs/wallet/teesim-config.json",
+      "bytes": 683,
+      "sha256": "c13e370f93e9e0779284b0805667141c62195c490dfea5f02abd6dae5dcfe9d4",
+      "keybox_pointer": "keybox-20261207-key67.xml",
+      "mode": "generation",
+      "patch_levels": {"system": "2026-11-05", "vendor": "2026-11-05", "boot": "2026-11-05"},
+      "os_version": "170000",
+      "identity": {"brand": "google", "device": "bluejay", "product": "bluejay", "manufacturer": "Google", "model": "Pixel 6a"},
+      "apps": [
+        "com.google.android.gms",
+        "com.android.vending",
+        "com.google.android.apps.walletnfcrel",
+        "io.github.vvb2060.keyattestation"
+      ]
+    },
     "teesimulator_local_patch": {
       "patch": "docs/wallet/teesimulator-06f9f2e-boot-hash-fix.patch",
       "patch_sha256": "af8aa8b818fa2d0b3e9b7c140348daf8bcb7d85d92139b424322925d601cc903",
@@ -83,27 +111,35 @@
       "build_command": "JAVA_HOME=<JDK 21> ANDROID_HOME=<Android SDK API 36, build-tools 36.0.0> ./gradlew --no-daemon --console=plain :app:dex",
       "original_daemon_dex_sha256": "90fdf7a41a58cc32b827ea8414c2eef987d66e453e54f22b337ddb411b113ba3",
       "patched_daemon_dex_sha256": "fdfa8059cc00d2bc2652361a43d97e6e2317519b8e63de43e388fa35a167a224",
+      "published_dex": "docs/wallet/artifacts/teesim-daemon-boot-hash-fixed.dex",
       "installed_path": "/data/adb/modules/teesim/classes.dex",
       "module_version_label": "v4.0 (76-06f9f2e-release + local-boot-hash-fix)",
       "effective_boot_hash": "9378b4e84f909445df8535953d9c773e69cb777542e79f68ec0f2833949f0c5f",
       "boot_hash_structs": ["vbmeta", "boot", "vbmeta_system", "vbmeta_vendor"]
     },
     "teesimulator_credential": {
-      "selection": "profiles.default.keybox = key67",
+      "selection": "profiles.default.keybox = keybox-20261207-key67.xml",
+      "installed_path": "/data/adb/teesim/keybox-20261207-key67.xml",
+      "permissions": "0600, root-owned",
+      "source_item": "evokerrkey67.xml",
       "leaf_certificate_expiry_utc": "2026-12-16T06:14:28Z",
       "contents": "not distributed",
-      "reload_ack": "applied=1 failed=0; four target UIDs; zero keys re-rooted",
-      "reload_trigger": "undocumented"
+      "reload": {
+        "command": "teesim-uds /data/adb/teesim/admin.sock POST /rescan <admin.token>",
+        "response": {"ok": true, "uids": 4},
+        "daemon_ack": "applied=1 failed=0",
+        "keys_rerooted": 0
+      }
     },
     "target_apps": {
-      "recorded_count": 4,
-      "recorded_at_cutover": [
+      "count": 4,
+      "apps": [
         "com.google.android.gms",
         "com.android.vending",
         "com.google.android.apps.walletnfcrel",
         "io.github.vvb2060.keyattestation"
       ],
-      "final_file": "retained on the phone; exact JSON not transcribed"
+      "source": "docs/wallet/teesim-config.json"
     },
     "reboot": {
       "count": 1,
@@ -118,15 +154,19 @@
     }
   },
   "documentation_base_commits": {
-    "bottlebrushes/hibreak-pro-a17": "ebba25828f267fab4651fe003012b26369aa8789",
-    "bottlebrushes/hibreak-mods": "c6acbca8eec46676fa396e0d2f8c9ce4e15c6c67"
+    "bottlebrushes/hibreak-pro-a17": "d5603ef1c973bfc7ef46b131bea2eb85349fbafd",
+    "bottlebrushes/hibreak-mods": "1eca0e16f5f30b6d1c91565f31938736c7022ff9"
   },
   "published_files": [
     "docs/WALLET-SUCCESS.md",
     "docs/wallet-success-provenance.json",
+    "docs/wallet/SHA256SUMS",
     "docs/wallet/pifork-custom.pif.prop",
+    "docs/wallet/teesim-config.json",
     "docs/wallet/teesimulator-06f9f2e-boot-hash-fix.patch",
-    "docs/wallet/brezygisk-original554-build.txt"
+    "docs/wallet/brezygisk-original554-build.txt",
+    "docs/wallet/artifacts/BreZygisk-v1.0.0-1-1-5e2b4bb-release.zip",
+    "docs/wallet/artifacts/teesim-daemon-boot-hash-fixed.dex"
   ],
   "existing_rom_manifest": "source/rom/manifests/pinned-20261111.xml",
   "existing_release": "v17.0-hibreak.1",
@@ -142,8 +182,8 @@
     "Software/configuration digests and revisions are transcribed from the existing record, not newly measured on the phone.",
     "Documentation base commits identify the repositories receiving this update, not proof of the live ROM image's binary provenance.",
     "Exact live-image-to-public-release correspondence is undocumented; no reconstruction was attempted.",
-    "The TeeSimulator target-app list is the last recorded inventory at cutover; the final on-device JSON was not transcribed or reconstructed.",
-    "The TeeSimulator configuration reload trigger was not recorded; only its acknowledgement was.",
-    "No binaries, credentials, keybox contents, targeting recipes beyond the recorded non-secret list, or personal logs are included."
+    "The published TEESimulator configuration is the on-device file: the 682-byte capture plus the recorded keybox-pointer change yields digest c13e370f…, matching the digest recorded at the time.",
+    "The reload is issued through the pinned simulator's root-only control client (teesim-uds POST /rescan); the recorded response {ok:true,uids:4} matches the published configuration's four targets.",
+    "Published payloads are the BreZygisk ZIP and the patched TEESimulator dex under docs/wallet/artifacts/, both GPL-3.0; keybox contents, credentials and personal logs are still excluded."
   ]
 }

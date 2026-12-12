@@ -100,30 +100,37 @@ Recorded original `classes.dex` SHA256 (the file the winning run used):
 ### TEESimulator configuration and local boot-hash repair
 
 - Preserve the existing `/data/adb/teesim/config.json`, persistent state, harvested state and key-encryption inputs.
-  This was **not a clean reinstall**. The retained configuration carried four target apps.
-- The credential was installed as **key67**, selected by `profiles.default.keybox`. The supplying thread verified the
-  accepted reload: four target UIDs acknowledged, `applied=1`, `failed=0`, with zero keys re-rooted during that
-  operation. The reload alone was not treated as proof of a passing verdict.
-- The recorded configuration SHA256 was `c13e370f93e9e0779284b0805667141c62195c490dfea5f02abd6dae5dcfe9d4`.
+  This was **not a clean reinstall**. The retained configuration names four target apps.
+- The credential was installed as `/data/adb/teesim/keybox-20261207-key67.xml` (root-owned, mode 0600) and the
+  default profile's `keybox` pointer was set to that file name. The supplying thread verified the accepted reload:
+  `POST /rescan` returned `{"ok":true,"uids":4}`, the daemon acknowledged `applied=1`, `failed=0`, and zero keys
+  were re-rooted. The reload alone was not treated as proof of a passing verdict.
+- The final configuration is published verbatim as [wallet/teesim-config.json](wallet/teesim-config.json)
+  (683 bytes, SHA-256 `c13e370f93e9e0779284b0805667141c62195c490dfea5f02abd6dae5dcfe9d4`).
 - The selected credential's leaf certificate was recorded as expiring **2026-12-16 06:14:28 UTC**. That is a
   historical validity bound, not a guarantee of lasting Google acceptance.
 - **Local modification:** [wallet/teesimulator-06f9f2e-boot-hash-fix.patch](wallet/teesimulator-06f9f2e-boot-hash-fix.patch)
-  changes `app/src/main/java/org/matrix/teesim/Harvester.kt`. It rejects the all-00 and all-FF 32-byte boot-hash
-  sentinels and keeps the existing AVB-digest fallback, computed over the `vbmeta`, `boot`, `vbmeta_system` and
-  `vbmeta_vendor` structs. It does **not** change the boot-key rules that pin the key-encryption key.
+  changes `app/src/main/java/org/matrix/teesim/Harvester.kt`; the built file is published as
+  [wallet/artifacts/teesim-daemon-boot-hash-fixed.dex](wallet/artifacts/teesim-daemon-boot-hash-fixed.dex)
+  (2,694,072 bytes, SHA-256 `fdfa8059cc00d2bc2652361a43d97e6e2317519b8e63de43e388fa35a167a224`). The patch rejects
+  the all-00 and all-FF 32-byte boot-hash sentinels and keeps the existing AVB-digest fallback, computed over the
+  `vbmeta`, `boot`, `vbmeta_system` and `vbmeta_vendor` structs. It does **not** change the boot-key rules that pin
+  the key-encryption key.
   - Recorded effective boot hash: `9378b4e84f909445df8535953d9c773e69cb777542e79f68ec0f2833949f0c5f`.
   - Build route: JDK 21, Gradle 9.8.0, `./gradlew --no-daemon --console=plain :app:dex` with Android SDK API 36 and
     build-tools 36.0.0.
-  - Only `/data/adb/modules/teesim/classes.dex` was replaced; the native libraries and keybox were unchanged.
-    Original dex `90fdf7a41a58cc32b827ea8414c2eef987d66e453e54f22b337ddb411b113ba3`, patched dex
-    `fdfa8059cc00d2bc2652361a43d97e6e2317519b8e63de43e388fa35a167a224`.
+  - Only `/data/adb/modules/teesim/classes.dex` is replaced; the native libraries and keybox are unchanged. The
+    upstream module ZIP's dex is `90fdf7a41a58cc32b827ea8414c2eef987d66e453e54f22b337ddb411b113ba3`; the deployed
+    file is the digest above.
   - The module's `module.prop` labels this as a local fix:
     `v4.0 (76-06f9f2e-release + local-boot-hash-fix)`.
   - An upstream module update can overwrite `/data/adb/modules/teesim/classes.dex`; re-apply the patch after one.
 
-The exact final TeeSimulator JSON (target list order, keybox file name) was left on the phone and is **not
-transcribed** in this repository. The recorded target list had four packages at cutover: Play services, Play Store,
-Wallet and a key-attestation sample app. Do not rebuild the target list from that summary alone.
+The published configuration is byte-identical to the on-device file: the 682-byte capture plus the recorded
+keybox-pointer change reproduces the digest recorded at the time. It names four target apps (Play services, Play
+Store, Wallet and the key-attestation sample app), keeps `mode: generation`, the 2026-11-05 patch levels and the
+Pixel 6a/bluejay identity. The keybox contents are not part of it; the profile points at the installed keybox file
+name.
 
 ## Setup, in the order that worked
 
@@ -132,7 +139,13 @@ Wallet and a key-attestation sample app. Do not rebuild the target list from tha
 - This Android 17 image installed on the phone, with a bootloader-unlocked device and a Magisk-patched boot image
   (see [INSTALL.md](INSTALL.md); the release image does not include the modules below).
 - adb with an authorised, root-capable shell.
-- Module ZIPs: BreZygisk built from tag `554`, PlayIntegrityFork v19, TEESimulator v4.0 canary76.
+- Module packages: [the recorded BreZygisk build](wallet/artifacts/BreZygisk-v1.0.0-1-1-5e2b4bb-release.zip),
+  `PlayIntegrityFork-v19.zip` (341,951 B, SHA-256
+  `83b4d5f32743805c5b5a69361d73b8ab9c095325e24f20711afa1abea837b58f`) and
+  `TEESimulator-v4.0-76-06f9f2e-Release.zip` (18,160,200 B, SHA-256
+  `eb9af65a50f44bb4c887aeee7a2c110988cd54835ce80667488d09957aa3b376`), the latter two from their pinned GitHub
+  releases.
+- Recorded payload digests: [wallet/SHA256SUMS](wallet/SHA256SUMS).
 - A keybox XML you are entitled to use.
 - The 1nikolas Play Integrity API Checker, installed from Google Play.
 
@@ -166,18 +179,21 @@ adb shell su -c "magisk --sqlite \"SELECT key,value FROM settings WHERE key IN (
 Build the module from the pinned source instead of using the labelled release ZIP:
 
 ```sh
-git clone https://github.com/rrr333nnn333/BreZygisk.git
+git clone --recurse-submodules https://github.com/rrr333nnn333/BreZygisk.git
 git -C BreZygisk checkout 5e2b4bb385356730d1b89b49a3a44d7d9740c344   # tag 554
+git -C BreZygisk submodule update --init --recursive
 make -C BreZygisk clean   NDK_PATH=<android-ndk-r29-beta1>
 make -C BreZygisk release -j"$(nproc)" NDK_PATH=<android-ndk-r29-beta1>
 ```
 
 The upstream Makefile pins NDK `29.0.13113456` (r29-beta1). The recorded build used a
 `BreZygisk-v1.0.0-1-1-5e2b4bb-release.zip` with SHA-256
-`1d82ae882589ee829aef39b6509ef05a50c931a0b25c54a7b4fc35bfe5793dfa`. It is unsigned: absent signing keys produce
-empty `machikado.*` and `misaki.sig` files, and the installer verifies only presence plus SHA-256 sidecars. Install
-the ZIP through the Magisk app (Magisk versionCode ≥ 26402). The installer rejects recovery installs and disables
-other Zygisk module directories (`zygisksu`, `zygisknextsu`, `yukizygisk`, `onyxzygisk`, `brezygisk`) so only one
+`1d82ae882589ee829aef39b6509ef05a50c931a0b25c54a7b4fc35bfe5793dfa`; it is published as
+[wallet/artifacts/BreZygisk-v1.0.0-1-1-5e2b4bb-release.zip](wallet/artifacts/BreZygisk-v1.0.0-1-1-5e2b4bb-release.zip)
+(504,136 bytes), so the source build can be skipped. The ZIP is unsigned: absent signing keys produce empty
+`machikado.*` and `misaki.sig` files, and the installer verifies only presence plus SHA-256 sidecars. Install the ZIP
+through the Magisk app (Magisk versionCode ≥ 26402). The installer rejects recovery installs and disables other
+Zygisk module directories (`zygisksu`, `zygisknextsu`, `yukizygisk`, `onyxzygisk`, `brezygisk`) so only one
 implementation is active. The built module installs as `rezygisk`.
 
 After the reboot in step 6, verify the running implementation rather than the install result:
@@ -193,9 +209,10 @@ does not mean a second implementation is active.
 
 ### 4. Install and configure PlayIntegrityFork
 
-Install osm0sis PlayIntegrityFork v19 (module `playintegrityfix`). If an Android 17 signature-hook experiment was
-tried earlier, restore the original `classes.dex` first; the winning run used the original DEX with
-`spoofSignature=0`.
+Install `PlayIntegrityFork-v19.zip` (341,951 bytes, SHA-256
+`83b4d5f32743805c5b5a69361d73b8ab9c095325e24f20711afa1abea837b58f`; module `playintegrityfix`). If an Android 17
+signature-hook experiment was tried earlier, restore the original `classes.dex` first; the winning run used the
+original DEX with `spoofSignature=0`.
 
 Copy [wallet/pifork-custom.pif.prop](wallet/pifork-custom.pif.prop) to
 `/data/adb/modules/playintegrityfix/custom.pif.prop` and confirm the recorded SHA-256
@@ -204,20 +221,31 @@ Copy [wallet/pifork-custom.pif.prop](wallet/pifork-custom.pif.prop) to
 
 ### 5. Install TEESimulator and apply the local boot-hash fix
 
-Install JingMatrix TEESimulator v4.0 canary76 (module `teesim`). Then, keeping the existing data directory:
+Install `TEESimulator-v4.0-76-06f9f2e-Release.zip` (18,160,200 bytes, SHA-256
+`eb9af65a50f44bb4c887aeee7a2c110988cd54835ce80667488d09957aa3b376`; module `teesim`). Then, keeping the existing
+data directory:
 
-1. Apply [the local boot-hash patch](wallet/teesimulator-06f9f2e-boot-hash-fix.patch) to the pinned source and build
-   `:app:dex` (or use a `classes.dex` with the recorded patched digest), then place it at
-   `/data/adb/modules/teesim/classes.dex`. Leaving the upstream dex in place keeps the all-FF sentinel behavior and
-   is not the recorded configuration.
-2. Put the keybox XML in the simulator's data directory and select it with `profiles.default.keybox`. The recorded
-   selection was **key67**; the file itself is credential material and is not published.
-3. Keep `mode: generation`, the 2026-11-05 patch levels and the Pixel 6a/bluejay identity. Keep the retained target
-   list rather than rebuilding it from memory.
-4. Reload the configuration. The recorded acknowledgement was
-   `Control: ack epoch=… ok=true applied=1 failed=0` and `ReAttest: 0 pre-existing target key(s) to re-root across …
-   uid(s)`. The exact trigger used for the reload (app control surface or daemon control socket) was **not
-   recorded**; the acknowledgement was.
+1. Deploy [the published `classes.dex`](wallet/artifacts/teesim-daemon-boot-hash-fixed.dex) (SHA-256
+   `fdfa8059cc00d2bc2652361a43d97e6e2317519b8e63de43e388fa35a167a224`) to
+   `/data/adb/modules/teesim/classes.dex`. To build it yourself, apply
+   [the patch](wallet/teesimulator-06f9f2e-boot-hash-fix.patch) to the pinned source and run `:app:dex`. Leaving the
+   upstream dex in place keeps the all-FF sentinel behavior and is not the recorded configuration.
+2. Put the keybox XML at `/data/adb/teesim/keybox-20261207-key67.xml` (root-owned, mode 0600) and point
+   `profiles.default.keybox` at that file name. Use another file name only if you change the pointer too; the
+   keybox contents are credential material and are not published.
+3. Copy [wallet/teesim-config.json](wallet/teesim-config.json) to `/data/adb/teesim/config.json` and confirm SHA-256
+   `c13e370f93e9e0779284b0805667141c62195c490dfea5f02abd6dae5dcfe9d4`. It keeps `mode: generation`, the 2026-11-05
+   patch levels, the Pixel 6a/bluejay identity and the recorded four-app target list.
+4. Reload through the daemon's root-only control socket:
+
+   ```sh
+   adb shell su -c '/data/adb/teesim/teesim-uds /data/adb/teesim/admin.sock POST /rescan "$(cat /data/adb/teesim/admin.token)"'
+   # {"ok":true,"uids":4}
+   ```
+
+   The daemon log then recorded `Control: ack epoch=… ok=true applied=1 failed=0` and
+   `ReAttest: 0 pre-existing target key(s) to re-root over … uid(s)`. The `uids` value is the target count; the
+   recorded run reported four.
 
 Do not delete protected keys or wipe Play services/Wallet data as part of this step. The successful sequence did
 neither.
@@ -308,9 +336,8 @@ Do not add these because they appeared earlier in the investigation:
   module/configuration and SELinux-policy hashes were unchanged. The Store regenerated its permitted diagnostic
   alias and GMS added one AES key, giving 79 total, so the database was not claimed byte-identical. Metadata
   equality is not proof of every key's cryptographic usability.
-- **Not recorded:** a new preservation snapshot after the owner's final issuer verification, a separately
-  instrumented terminal payment, and the exact final TeeSimulator JSON. These omissions do not negate the owner's
-  confirmed working outcome.
+- **Not recorded:** a new preservation snapshot after the owner's final issuer verification and a separately
+  instrumented terminal payment. These omissions do not negate the owner's confirmed working outcome.
 - **Not claimed:** universal compatibility, permanent Google acceptance, or a bit-for-bit match between this
   configured installation and a freshly flashed public release image.
 
@@ -334,9 +361,15 @@ are installed on top of it through Magisk. No scripts or releases were changed b
 Published with this record (non-secret allowlist):
 
 - [wallet-success-provenance.json](wallet-success-provenance.json) — versions, revisions, checksums, settings.
+- [wallet/SHA256SUMS](wallet/SHA256SUMS) — digests of every payload under `wallet/`.
 - [wallet/pifork-custom.pif.prop](wallet/pifork-custom.pif.prop) — the exact PIFork configuration.
+- [wallet/teesim-config.json](wallet/teesim-config.json) — the exact TEESimulator configuration.
 - [wallet/teesimulator-06f9f2e-boot-hash-fix.patch](wallet/teesimulator-06f9f2e-boot-hash-fix.patch) — the local
   boot-hash repair.
+- [wallet/artifacts/teesim-daemon-boot-hash-fixed.dex](wallet/artifacts/teesim-daemon-boot-hash-fixed.dex) — the
+  built patched daemon dex.
+- [wallet/artifacts/BreZygisk-v1.0.0-1-1-5e2b4bb-release.zip](wallet/artifacts/BreZygisk-v1.0.0-1-1-5e2b4bb-release.zip)
+  — the recorded BreZygisk build.
 - [wallet/brezygisk-original554-build.txt](wallet/brezygisk-original554-build.txt) — the recorded source build,
   toolchain and artifact hash.
 
@@ -359,6 +392,7 @@ connection-blocker entries predate that confirmation.
 ## Publication boundary
 
 This is a sanitized record plus the operational instructions needed to rebuild the stack. The allowlist is this
-document, the three files under `wallet/`, the provenance JSON, and documentation links/status corrections. PINs,
-card details, verification codes, account data, keyboxes/private keys, Keystore databases, device-specific
-provisioning, personal logs and binary backups are excluded. The original workspace was not copied into Git.
+document, the payloads and text files under `wallet/` (including the two build artifacts and their checksum
+manifest), the provenance JSON, and documentation links/status corrections. PINs, card details, verification codes,
+account data, keyboxes/private keys, Keystore databases, device-specific provisioning, personal logs and binary
+backups are excluded. The original workspace was not copied into Git beyond that allowlist.

@@ -297,11 +297,8 @@ public class ShadeService extends AccessibilityService implements NotifService.L
                 lockExpanded.clear();
                 lock.hide();
                 scheduleLockPage(2000);
-                StatusBarNotification open = lock.takePendingOpen();
-                if (open != null && open.getNotification().contentIntent != null) {
-                    send(open.getNotification().contentIntent);
-                    if ((open.getNotification().flags & Notification.FLAG_AUTO_CANCEL) != 0) NotifService.dismiss(open);
-                }
+                Runnable after = lock.takeAfterUnlock();
+                if (after != null) after.run();
                 if (LockStyles.isUserUnlocked(ShadeService.this)) {
                     // home-screen widgets: today's agenda and the weather (fetched again when over half an hour old)
                     CalendarWidget.updateAll(ShadeService.this);
@@ -1323,6 +1320,7 @@ public class ShadeService extends AccessibilityService implements NotifService.L
 
     View card(StatusBarNotification sbn, boolean open, int where) {
         final boolean inPanel = where == CARD_PANEL, banner = where == CARD_BANNER;
+        final boolean onLock = where == CARD_LOCK || where == CARD_LOCK_GROUP;
         Notification n = sbn.getNotification();
         Bundle ex = n.extras;
         LinearLayout c = new LinearLayout(this);
@@ -1385,8 +1383,9 @@ public class ShadeService extends AccessibilityService implements NotifService.L
             c.addView(t, lp);
         }
 
-        // actions when expanded in the shade (kept off the lock screen while locked)
-        if (open && inPanel && n.actions != null && n.actions.length > 0) {
+        // actions when expanded in the shade or on the lock screen; on the lock screen, Reply and anything that opens an
+        // app (or asks for authentication) runs once the phone is unlocked, like the stock lock screen
+        if (open && (inPanel || onLock) && n.actions != null && n.actions.length > 0) {
             android.widget.HorizontalScrollView hsv = new android.widget.HorizontalScrollView(this);
             hsv.setHorizontalScrollBarEnabled(false);
             hsv.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -1400,7 +1399,11 @@ public class ShadeService extends AccessibilityService implements NotifService.L
                 b.setPadding(Ui.dp(this, 12), Ui.dp(this, 7), Ui.dp(this, 12), Ui.dp(this, 7));
                 b.setBackground(Ui.box(this, 8, false));
                 b.setOnClickListener(v -> {
-                    if (ri != null) {
+                    if (onLock) {
+                        if (ri != null) lock.runAfterUnlock(() -> openReply(sbn, a, ri));
+                        else if (a.actionIntent.isActivity() || a.isAuthenticationRequired()) lock.runAfterUnlock(() -> send(a.actionIntent));
+                        else send(a.actionIntent);
+                    } else if (ri != null) {
                         openReply(sbn, a, ri);
                     } else {
                         send(a.actionIntent);
@@ -1431,8 +1434,8 @@ public class ShadeService extends AccessibilityService implements NotifService.L
             }
         });
         c.setOnClickListener(v -> {
-            if (n.contentIntent != null) send(n.contentIntent);
-            if ((n.flags & Notification.FLAG_AUTO_CANCEL) != 0) NotifService.dismiss(sbn);
+            if (onLock) { lock.runAfterUnlock(() -> openNotification(sbn)); return; }
+            openNotification(sbn);
             if (inPanel) closePanel(true); else hideBanner();
         });
         // swipe sideways to dismiss (card follows the finger); long-press for this notification's settings
@@ -1440,7 +1443,7 @@ public class ShadeService extends AccessibilityService implements NotifService.L
             float downX, downY; boolean dragging, longFired;
             final int slop = Ui.dp(ShadeService.this, 10);
             // long-press: that app's notification settings (not on the lock screen, where Settings would open unseen behind it)
-            final Runnable longPress = () -> { if (where != CARD_LOCK && where != CARD_LOCK_GROUP) { longFired = true; openNotifSettings(sbn); } };
+            final Runnable longPress = () -> { if (!onLock) { longFired = true; openNotifSettings(sbn); } };
             @Override public boolean onTouch(View v, MotionEvent e) {
                 switch (e.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
@@ -1483,6 +1486,13 @@ public class ShadeService extends AccessibilityService implements NotifService.L
             }
         });
         return c;
+    }
+
+    /** A tap on the notification: its app's content intent, and gone if it auto-cancels. */
+    private void openNotification(StatusBarNotification sbn) {
+        Notification n = sbn.getNotification();
+        if (n.contentIntent != null) send(n.contentIntent);
+        if ((n.flags & Notification.FLAG_AUTO_CANCEL) != 0) NotifService.dismiss(sbn);
     }
 
     /** Swiped away in the shade or on the lock screen: gone from both lists at once, and its space closes up. */

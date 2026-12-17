@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="local.eink.shade" android:versionCode="9" android:versionName="1.8">
+    package="local.eink.shade" android:versionCode="10" android:versionName="1.9">
   <uses-sdk android:minSdkVersion="35" android:targetSdkVersion="35" />
   <uses-permission android:name="android.permission.WRITE_SETTINGS" />
   <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
@@ -52,6 +52,10 @@
     <receiver android:name=".WallpaperReceiver" android:exported="true" />
     <provider android:name=".LockPageProvider" android:directBootAware="true" android:authorities="local.eink.shade.lockpage" android:exported="true"
         android:readPermission="local.eink.shade.permission.LOCK_PAGE" />
+    <activity android:name=".ReplyActivity" android:exported="false" android:taskAffinity="local.eink.shade.reply"
+        android:excludeFromRecents="true" android:noHistory="true"
+        android:windowSoftInputMode="stateAlwaysVisible|adjustResize"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar" />
     <activity android:name=".ShadeSettingsActivity" android:exported="true" android:taskAffinity="local.eink.shade.settings" android:label="Notification shade"
         android:icon="@drawable/i_manage" android:theme="@android:style/Theme.Material.Light.NoActionBar">
       <intent-filter>

@@ -841,10 +841,19 @@ public class ShadeService extends AccessibilityService implements NotifService.L
         if (!Weather.fresh(this)) Weather.refreshAsync(this, null);
     }
 
+    private static android.app.RemoteInput freeFormInput(Notification.Action a) {
+        android.app.RemoteInput[] ris = a == null ? null : a.getRemoteInputs();
+        if (ris == null || ris.length == 0) return null;
+        for (android.app.RemoteInput ri : ris) {
+            if (ri != null && ri.getAllowFreeFormInput()) return ri;
+        }
+        return ris[0];
+    }
+
     private boolean hasVisibleActions(Notification n) {
         if (n.actions == null) return false;
         for (Notification.Action a : n.actions) {
-            if (a.getRemoteInputs() == null || a.getRemoteInputs().length == 0) return true;
+            if (a != null && a.actionIntent != null) return true;
         }
         return false;
     }
@@ -1247,8 +1256,9 @@ public class ShadeService extends AccessibilityService implements NotifService.L
         Drawable d = smallNotifIcon(newest);
         if (d != null) icon.setImageDrawable(d);
         head.addView(icon, new LinearLayout.LayoutParams(Ui.dp(this, 20), Ui.dp(this, 20)));
-        TextView title = Ui.text(this, appName(pkg) + " \u00B7 " + group.size(), 16, Ui.INK);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        TextView title = Ui.text(this, appName(pkg) + " \u00B7 " + group.size(), 15, Ui.INK);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1);
         tlp.leftMargin = Ui.dp(this, 8);
         head.addView(title, tlp);
@@ -1282,8 +1292,9 @@ public class ShadeService extends AccessibilityService implements NotifService.L
         Drawable d = smallNotifIcon(group.get(0));
         if (d != null) icon.setImageDrawable(d);
         head.addView(icon, new LinearLayout.LayoutParams(Ui.dp(this, 20), Ui.dp(this, 20)));
-        TextView title = Ui.text(this, appName(pkg) + " \u00B7 " + group.size(), 16, Ui.INK);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        TextView title = Ui.text(this, appName(pkg) + " \u00B7 " + group.size(), 15, Ui.INK);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1);
         tlp.leftMargin = Ui.dp(this, 8);
         head.addView(title, tlp);
@@ -1374,25 +1385,37 @@ public class ShadeService extends AccessibilityService implements NotifService.L
             c.addView(t, lp);
         }
 
-        // actions when expanded
-        if (open && n.actions != null && n.actions.length > 0) {
+        // actions when expanded in the shade (kept off the lock screen while locked)
+        if (open && inPanel && n.actions != null && n.actions.length > 0) {
+            android.widget.HorizontalScrollView hsv = new android.widget.HorizontalScrollView(this);
+            hsv.setHorizontalScrollBarEnabled(false);
+            hsv.setOverScrollMode(View.OVER_SCROLL_NEVER);
             LinearLayout acts = new LinearLayout(this);
             acts.setOrientation(LinearLayout.HORIZONTAL);
-            for (Notification.Action a : n.actions) {
-                if (a.getRemoteInputs() != null && a.getRemoteInputs().length > 0) continue; // inline reply not supported
+            for (final Notification.Action a : n.actions) {
+                if (a == null || a.actionIntent == null) continue;
+                final android.app.RemoteInput ri = freeFormInput(a);
                 TextView b = Ui.text(this, a.title, 15, Ui.INK);
                 b.setGravity(Gravity.CENTER);
                 b.setPadding(Ui.dp(this, 12), Ui.dp(this, 7), Ui.dp(this, 12), Ui.dp(this, 7));
                 b.setBackground(Ui.box(this, 8, false));
-                b.setOnClickListener(v -> { send(a.actionIntent); if (inPanel) closePanel(true); });
+                b.setOnClickListener(v -> {
+                    if (ri != null) {
+                        openReply(sbn, a, ri);
+                    } else {
+                        send(a.actionIntent);
+                        closePanel(true);
+                    }
+                });
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
                 lp.rightMargin = Ui.dp(this, 8);
                 acts.addView(b, lp);
             }
             if (acts.getChildCount() > 0) {
+                hsv.addView(acts);
                 LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
                 alp.topMargin = Ui.dp(this, 10);
-                c.addView(acts, alp);
+                c.addView(hsv, alp);
             }
         }
 
@@ -1536,6 +1559,21 @@ public class ShadeService extends AccessibilityService implements NotifService.L
         if (d < 3_600_000) return (d / 60_000) + "m";
         if (d < 86_400_000) return (d / 3_600_000) + "h";
         return (d / 86_400_000) + "d";
+    }
+
+    private void openReply(StatusBarNotification sbn, Notification.Action action, android.app.RemoteInput ri) {
+        Notification n = sbn.getNotification();
+        CharSequence title = n.extras.getCharSequence(Notification.EXTRA_TITLE);
+        String app = appName(sbn.getPackageName());
+        String header = !TextUtils.isEmpty(title) && !TextUtils.equals(title, app)
+                ? app + " \u00B7 " + title : app;
+        ReplyActivity.pending = new ReplyActivity.Pending(sbn, action, ri, header, bodyLines(n, true));
+        closePanel(false);
+        Intent i = new Intent(this, ReplyActivity.class);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+        try { startActivity(i); } catch (Exception e) {
+            android.util.Log.w("EinkShade", "start ReplyActivity failed", e);
+        }
     }
 
     private void send(PendingIntent pi) {

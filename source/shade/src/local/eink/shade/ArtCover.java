@@ -26,7 +26,25 @@ final class ArtCover {
     private static final int KEEP = 12, AHEAD = 3;
     private static volatile boolean fetching;
 
-    static File dir(Context c) { File d = new File(c.getFilesDir(), "art"); d.mkdirs(); return d; }
+    static File dir(Context c) {
+        File d = new File(LockStyles.dpCtx(c).getFilesDir(), "art");
+        d.mkdirs();
+        if (LockStyles.isUserUnlocked(c)) {
+            File[] existing = d.listFiles();
+            if (existing == null || existing.length == 0) {
+                File old = new File(c.getFilesDir(), "art");
+                File[] oldFiles = old.listFiles();
+                if (oldFiles != null) {
+                    for (File f : oldFiles) {
+                        if (f.isFile()) try {
+                            java.nio.file.Files.copy(f.toPath(), new File(d, f.getName()).toPath());
+                        } catch (Exception ignored) {}
+                    }
+                }
+            }
+        }
+        return d;
+    }
 
     /** Cached paintings, oldest first. */
     static List<File> images(Context c) {

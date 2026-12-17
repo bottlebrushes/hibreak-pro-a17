@@ -80,7 +80,7 @@ public class LockSettingsActivity extends Activity {
         }
         if (cur.equals("wallpaper") || cur.equals("window")) {
             SettingsUi.category(list, "Wallpaper");
-            File own = new File(getFilesDir(), "lockscreen.png");
+            File own = LockStyles.dpFile(this, "lockscreen.png");
             SettingsUi.row(list, "Choose picture", own.exists() ? "Using your picture" : "Using the built-in drawing", SettingsUi.chevron(this, ""), v -> {
                 Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
                 startActivityForResult(i, PICK);
@@ -114,7 +114,7 @@ public class LockSettingsActivity extends Activity {
                 Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain");
                 startActivityForResult(i, PICK_BOOK);
             });
-            File own = new File(getFilesDir(), "book.txt");
+            File own = LockStyles.dpFile(this, "book.txt");
             if (own.exists()) SettingsUi.row(list, "Remove this book", "Back to " + LockStyles.BOOK_FILE + " or the built-in sample", null,
                     v -> { own.delete(); previews.clear(); render(); });
             SettingsUi.row(list, "Start from the beginning", null, null,
@@ -242,7 +242,7 @@ public class LockSettingsActivity extends Activity {
         Uri u = data.getData();
         new Thread(() -> {
             try (InputStream in = getContentResolver().openInputStream(u);
-                 FileOutputStream out = new FileOutputStream(new File(getFilesDir(), "lockscreen.png"))) {
+                 FileOutputStream out = new FileOutputStream(LockStyles.dpFile(this, "lockscreen.png"))) {
                 Bitmap bm = android.graphics.BitmapFactory.decodeStream(in);
                 int max = 1800;
                 if (bm.getWidth() > max || bm.getHeight() > max) {
@@ -263,7 +263,7 @@ public class LockSettingsActivity extends Activity {
         } catch (Exception ignored) {}
         final String title = name;
         new Thread(() -> {
-            File out = new File(getFilesDir(), "book.txt"), tmp = new File(getFilesDir(), "book.txt.tmp");
+            File out = LockStyles.dpFile(this, "book.txt"), tmp = new File(LockStyles.dpCtx(this).getFilesDir(), "book.txt.tmp");
             try (InputStream in = getContentResolver().openInputStream(u); FileOutputStream o = new FileOutputStream(tmp)) {
                 byte[] buf = new byte[65536];
                 long total = 0;

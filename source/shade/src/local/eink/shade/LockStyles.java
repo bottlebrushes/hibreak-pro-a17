@@ -58,7 +58,7 @@ final class LockStyles {
         return p;
     }
 
-    private static File dpFile(Context c, String name) {
+    static File dpFile(Context c, String name) {
         Context dp = dpCtx(c);
         File out = new File(dp.getFilesDir(), name);
         if (isUserUnlocked(c)) {
@@ -126,8 +126,9 @@ final class LockStyles {
 
     /** The chosen book (settings copy), else the user's file on the sdcard, else null for the built-in sample. */
     static File bookFile(Context c) {
-        File own = new File(c.getFilesDir(), "book.txt");
+        File own = dpFile(c, "book.txt");
         if (own.canRead()) return own;
+        if (!isUserUnlocked(c)) return null;
         File sd = new File(BOOK_FILE);
         return sd.canRead() ? sd : null;
     }

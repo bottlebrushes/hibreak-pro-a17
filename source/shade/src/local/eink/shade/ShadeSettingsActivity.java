@@ -20,7 +20,7 @@ public class ShadeSettingsActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        p = getSharedPreferences("shade", MODE_PRIVATE);
+        p = LockStyles.prefs(this);
         render();
     }
 

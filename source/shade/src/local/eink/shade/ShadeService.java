@@ -69,6 +69,7 @@ public class ShadeService extends AccessibilityService implements NotifService.L
     private final Set<String> expandedCards = new HashSet<>();
     private final Set<String> collapsedCards = new HashSet<>();
     private final Set<String> expandedGroups = new HashSet<>();
+    private final Set<String> lockExpanded = new HashSet<>();
     private TextView offBtn, autoBtn; private int lastBright = 40;
     private ImageView headerChev;
     private final List<Tile> tiles = new ArrayList<>();
@@ -102,7 +103,7 @@ public class ShadeService extends AccessibilityService implements NotifService.L
         PlatformControls.setStatusBarDisabled(this, true);
         setupTorch();
         addTrigger();
-        lock = new LockScreen(this, wm, (sbn, open, grouped) -> card(sbn, open, grouped ? CARD_LOCK_GROUP : CARD_LOCK));
+        lock = new LockScreen(this, wm, (sbn, open, grouped) -> card(sbn, open || lockExpanded.contains(sbn.getKey()), grouped ? CARD_LOCK_GROUP : CARD_LOCK));
         volume = new VolumePanel(this, wm, () -> einkClean(80));
         // service (re)started while the phone is already locked: cover the stock keyguard right away
         main.postDelayed(() -> {
@@ -293,6 +294,7 @@ public class ShadeService extends AccessibilityService implements NotifService.L
             } else if (Intent.ACTION_TIME_TICK.equals(a)) {
                 if (++tickCount % 5 == 0) scheduleLockPage(0); // keeps the dream's picture of the clock roughly current
             } else if (Intent.ACTION_USER_PRESENT.equals(a)) {
+                lockExpanded.clear();
                 lock.hide();
                 scheduleLockPage(2000);
                 StatusBarNotification open = lock.takePendingOpen();
@@ -839,16 +841,38 @@ public class ShadeService extends AccessibilityService implements NotifService.L
         if (!Weather.fresh(this)) Weather.refreshAsync(this, null);
     }
 
+    private boolean hasVisibleActions(Notification n) {
+        if (n.actions == null) return false;
+        for (Notification.Action a : n.actions) {
+            if (a.getRemoteInputs() == null || a.getRemoteInputs().length == 0) return true;
+        }
+        return false;
+    }
+
+    private static boolean exceedsOneLine(CharSequence cs) {
+        return cs != null && (cs.length() > 32 || TextUtils.indexOf(cs, '\n') >= 0);
+    }
+
     boolean isExpandable(Notification n) {
         Bundle ex = n.extras;
-        if (n.actions != null && n.actions.length > 0) return true;
+        if (hasVisibleActions(n)) return true;
         CharSequence big = ex.getCharSequence(Notification.EXTRA_BIG_TEXT);
+        if (!TextUtils.isEmpty(big)) return true;
+        CharSequence bigTitle = ex.getCharSequence(Notification.EXTRA_TITLE_BIG);
+        CharSequence title = ex.getCharSequence(Notification.EXTRA_TITLE);
+        if (!TextUtils.isEmpty(bigTitle) && (!TextUtils.equals(bigTitle, title) || exceedsOneLine(bigTitle))) return true;
         CharSequence txt = ex.getCharSequence(Notification.EXTRA_TEXT);
-        if (!TextUtils.isEmpty(big) && (TextUtils.isEmpty(txt) || big.length() > txt.length() + 2)) return true;
+        if (exceedsOneLine(title) || exceedsOneLine(txt)) return true;
         CharSequence[] tl = ex.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
-        if (tl != null && tl.length > 1) return true;
+        if (tl != null && (tl.length > 1 || (tl.length == 1 && exceedsOneLine(tl[0])))) return true;
         Parcelable[] msgs = ex.getParcelableArray(Notification.EXTRA_MESSAGES);
-        if (msgs != null && msgs.length > 1) return true;
+        if (msgs != null && msgs.length > 0) {
+            if (msgs.length > 1) return true;
+            if (msgs[0] instanceof Bundle) {
+                CharSequence mt = ((Bundle) msgs[0]).getCharSequence("text");
+                if (exceedsOneLine(mt)) return true;
+            }
+        }
         if (ex.containsKey(Notification.EXTRA_PICTURE)) return true;
         return false;
     }
@@ -928,7 +952,7 @@ public class ShadeService extends AccessibilityService implements NotifService.L
 
     /** Saved tile order (first 10 = the two rows always shown); falls back to the default for anything missing. */
     static String[] tileOrder(Context c) {
-        String saved = c.getSharedPreferences("shade", MODE_PRIVATE).getString("tile_order", "");
+        String saved = LockStyles.prefs(c).getString("tile_order", "");
         java.util.List<String> out = new java.util.ArrayList<>();
         java.util.List<String> all = java.util.Arrays.asList(DEFAULT_TILES);
         for (String id : saved.split(",")) if (all.contains(id) && !out.contains(id)) out.add(id);
@@ -1161,10 +1185,7 @@ public class ShadeService extends AccessibilityService implements NotifService.L
                 else addCollapsedGroup(pkg, group);
             } else {
                 for (StatusBarNotification sbn : group) {
-                    boolean exp = isExpandable(sbn.getNotification());
-                    boolean open = exp && (expandDefault() ? !collapsedCards.contains(sbn.getKey())
-                                                           : expandedCards.contains(sbn.getKey()));
-                    addCardView(card(sbn, open, CARD_PANEL));
+                    addCardView(card(sbn, isCardOpen(sbn), CARD_PANEL));
                 }
             }
         }
@@ -1191,6 +1212,23 @@ public class ShadeService extends AccessibilityService implements NotifService.L
         }
     }
 
+    private boolean isCardOpen(StatusBarNotification sbn) {
+        return isExpandable(sbn.getNotification())
+                && (expandDefault() ? !collapsedCards.contains(sbn.getKey())
+                                    : expandedCards.contains(sbn.getKey()));
+    }
+
+    private Drawable smallNotifIcon(StatusBarNotification sbn) {
+        try {
+            Icon small = sbn.getNotification().getSmallIcon();
+            Drawable d = small != null ? small.loadDrawable(createPackageContext(sbn.getPackageName(), 0)) : null;
+            if (d != null) { d.mutate().setTint(Ui.INK); return d; }
+        } catch (Exception ignored) {}
+        try {
+            return getPackageManager().getApplicationIcon(sbn.getPackageName());
+        } catch (Exception ignored) { return null; }
+    }
+
     private void addCardView(View view) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = Ui.dp(this, 9);
@@ -1206,11 +1244,8 @@ public class ShadeService extends AccessibilityService implements NotifService.L
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
         ImageView icon = new ImageView(this);
-        try {
-            Drawable d = getPackageManager().getApplicationIcon(pkg);
-            d.mutate().setTint(Ui.INK);
-            icon.setImageDrawable(d);
-        } catch (Exception ignored) {}
+        Drawable d = smallNotifIcon(newest);
+        if (d != null) icon.setImageDrawable(d);
         head.addView(icon, new LinearLayout.LayoutParams(Ui.dp(this, 20), Ui.dp(this, 20)));
         TextView title = Ui.text(this, appName(pkg) + " \u00B7 " + group.size(), 16, Ui.INK);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -1243,20 +1278,29 @@ public class ShadeService extends AccessibilityService implements NotifService.L
         box.setBackground(Ui.box(this, 14, false));
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = Ui.text(this, appName(pkg) + " · " + group.size(), 16, Ui.INK);
+        ImageView icon = new ImageView(this);
+        Drawable d = smallNotifIcon(group.get(0));
+        if (d != null) icon.setImageDrawable(d);
+        head.addView(icon, new LinearLayout.LayoutParams(Ui.dp(this, 20), Ui.dp(this, 20)));
+        TextView title = Ui.text(this, appName(pkg) + " \u00B7 " + group.size(), 16, Ui.INK);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView dismiss = Ui.text(this, "✕ Dismiss all", 13, Ui.MUTED);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1);
+        tlp.leftMargin = Ui.dp(this, 8);
+        head.addView(title, tlp);
+        TextView dismiss = Ui.text(this, "\u2715 Dismiss all", 13, Ui.MUTED);
+        dismiss.setPadding(Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 8), Ui.dp(this, 4));
         dismiss.setOnClickListener(v -> { for (StatusBarNotification s : group) NotifService.hide(s); expandedGroups.remove(pkg); fillCards(); });
         head.addView(dismiss);
         ImageView less = Ui.icon(this, R.drawable.i_less, Ui.INK, 24);
+        less.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
         less.setOnClickListener(v -> { expandedGroups.remove(pkg); fillCards(); });
         head.addView(less);
+        head.setOnClickListener(v -> { expandedGroups.remove(pkg); fillCards(); });
         box.addView(head);
         for (StatusBarNotification s : group) {
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
             clp.topMargin = Ui.dp(this, 8);
-            box.addView(card(s, false, CARD_PANEL), clp);
+            box.addView(card(s, isCardOpen(s), CARD_PANEL), clp);
         }
         box.setOnClickListener(v -> {});
         addCardView(box);
@@ -1305,16 +1349,25 @@ public class ShadeService extends AccessibilityService implements NotifService.L
         hlp.leftMargin = grouped ? 0 : Ui.dp(this, 10);
         head.addView(ht, hlp);
         boolean expandable = isExpandable(n);
-        final ImageView chev = expandable ? Ui.icon(this, open ? R.drawable.i_less : R.drawable.i_more, Ui.INK, 26) : null;
-        if (chev != null) head.addView(chev);
+        final ImageView chev = expandable && !banner ? Ui.icon(this, open ? R.drawable.i_less : R.drawable.i_more, Ui.INK, 30) : null;
+        if (chev != null) {
+            int cp = Ui.dp(this, 4);
+            chev.setPadding(cp, cp, cp, cp);
+            head.addView(chev);
+        }
         c.addView(head);
 
         // body lines
         List<CharSequence> lines = bodyLines(n, open);
         for (CharSequence l : lines) {
             TextView t = Ui.text(this, l, 17, Ui.INK);
-            t.setMaxLines(open ? 6 : 1);
-            t.setEllipsize(TextUtils.TruncateAt.END);
+            if (open) {
+                t.setMaxLines(Integer.MAX_VALUE);
+                t.setEllipsize(null);
+            } else {
+                t.setMaxLines(1);
+                t.setEllipsize(TextUtils.TruncateAt.END);
+            }
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             lp.topMargin = Ui.dp(this, 8);
             lp.rightMargin = Ui.dp(this, 6);
@@ -1336,17 +1389,23 @@ public class ShadeService extends AccessibilityService implements NotifService.L
                 lp.rightMargin = Ui.dp(this, 8);
                 acts.addView(b, lp);
             }
-            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
-            alp.topMargin = Ui.dp(this, 10);
-            c.addView(acts, alp);
+            if (acts.getChildCount() > 0) {
+                LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
+                alp.topMargin = Ui.dp(this, 10);
+                c.addView(acts, alp);
+            }
         }
 
         if (chev != null) chev.setOnClickListener(v -> {
-            if (!inPanel) return;
             String key = sbn.getKey();
-            if (open) { if (expandDefault()) collapsedCards.add(key); else expandedCards.remove(key); }
-            else      { if (expandDefault()) collapsedCards.remove(key); else expandedCards.add(key); }
-            fillCards();
+            if (inPanel) {
+                if (open) { if (expandDefault()) collapsedCards.add(key); else expandedCards.remove(key); }
+                else      { if (expandDefault()) collapsedCards.remove(key); else expandedCards.add(key); }
+                fillCards();
+            } else if (where == CARD_LOCK || where == CARD_LOCK_GROUP) {
+                if (open) lockExpanded.remove(key); else lockExpanded.add(key);
+                if (lock != null) lock.refreshNotifications();
+            }
         });
         c.setOnClickListener(v -> {
             if (n.contentIntent != null) send(n.contentIntent);
@@ -1445,11 +1504,15 @@ public class ShadeService extends AccessibilityService implements NotifService.L
             for (int i = 0; i < Math.min(lines.length, open ? 8 : 2); i++) out.add(lines[i]);
             return out;
         }
-        CharSequence title = ex.getCharSequence(Notification.EXTRA_TITLE);
-        CharSequence text = open && ex.getCharSequence(Notification.EXTRA_BIG_TEXT) != null
-                ? ex.getCharSequence(Notification.EXTRA_BIG_TEXT) : ex.getCharSequence(Notification.EXTRA_TEXT);
+        CharSequence bigTitle = open ? ex.getCharSequence(Notification.EXTRA_TITLE_BIG) : null;
+        CharSequence title = !TextUtils.isEmpty(bigTitle) ? bigTitle : ex.getCharSequence(Notification.EXTRA_TITLE);
+        CharSequence bigText = ex.getCharSequence(Notification.EXTRA_BIG_TEXT);
+        CharSequence rawText = ex.getCharSequence(Notification.EXTRA_TEXT);
+        CharSequence text = open
+                ? (!TextUtils.isEmpty(bigText) ? bigText : rawText)
+                : (!TextUtils.isEmpty(rawText) ? rawText : bigText);
         if (!TextUtils.isEmpty(title)) out.add(title);
-        if (!TextUtils.isEmpty(text)) out.add(text);
+        if (!TextUtils.isEmpty(text) && !TextUtils.equals(title, text)) out.add(text);
         return out;
     }
 

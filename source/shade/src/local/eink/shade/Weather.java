@@ -44,9 +44,9 @@ final class Weather {
         String windUnit() { return celsius ? "km/h" : "mph"; }
     }
 
-    static SharedPreferences prefs(Context c) { return c.getSharedPreferences("shade", Context.MODE_PRIVATE); }
+    static SharedPreferences prefs(Context c) { return LockStyles.prefs(c); }
     static boolean celsius(Context c) { return "c".equals(prefs(c).getString("weather_unit", "f")); }
-    private static File cacheFile(Context c) { return new File(c.getFilesDir(), "weather.json"); }
+    private static File cacheFile(Context c) { return LockStyles.dpFile(c, "weather.json"); }
 
     /** The saved forecast (may be old), or null if there has never been one. */
     static Forecast cached(Context c) {

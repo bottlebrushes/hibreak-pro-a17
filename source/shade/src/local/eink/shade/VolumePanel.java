@@ -52,10 +52,10 @@ final class VolumePanel {
     VolumePanel(AccessibilityService svc, WindowManager wm, Runnable clean) {
         this.svc = svc; this.wm = wm; this.clean = clean;
         am = svc.getSystemService(AudioManager.class);
-        prefs = svc.getSharedPreferences("shade", Context.MODE_PRIVATE);
+        prefs = LockStyles.prefs(svc);
     }
 
-    static boolean enabled(Context c) { return c.getSharedPreferences("shade", Context.MODE_PRIVATE).getBoolean(PREF_ON, true); }
+    static boolean enabled(Context c) { return LockStyles.prefs(c).getBoolean(PREF_ON, true); }
 
     /** From the accessibility key filter. True = handled here (the system then shows nothing). */
     boolean onKeyEvent(KeyEvent e) {

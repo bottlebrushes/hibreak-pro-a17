@@ -33,7 +33,7 @@ public class CalendarActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        p = getSharedPreferences("shade", MODE_PRIVATE);
+        p = LockStyles.prefs(this);
         selected = Agenda.startOfDay(System.currentTimeMillis());
         month = firstOfMonth(selected);
         if (!Agenda.allowed(this)) requestPermissions(new String[]{Manifest.permission.READ_CALENDAR}, ASK);

@@ -1,0 +1,6 @@
+id=hibreakmetrics
+name=HiBreak IMS legacy metrics compatibility
+version=1.0
+versionCode=1
+author=Local
+description=Provides the missing TelephonyMetrics diagnostic API through the IMS app optional library for the Android 17 GSI. Disable and reboot to remove.

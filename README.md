@@ -41,6 +41,10 @@ messages. The painting is a public-domain work fetched from the Art Institute of
 - **Fingerprint** works (a bionic change keeps the MicroArray sensor's TEE calls working on Android 17).
 - Checked on the phone: Wi-Fi, Bluetooth, camera, sensors, vibration, sleep/wake, Google services (GApps). Mobile
   network, calls and SMS use Bigme's stock modem and vendor stack unchanged.
+- **Cellular LTE data, VoLTE/IMS and MMS on Spectrum Mobile (Verizon MVNO) are verified working on the configured
+  Android 17 phone** using three small Magisk compatibility modules (`hibreakmetrics`, `hibreakeaic2`,
+  `hibreakdatasync`) alongside the MediaTek Android 12 IMS APK (`mtkims`) and aligned Spectrum APNs. See
+  [docs/CELLULAR-SPECTRUM.md](docs/CELLULAR-SPECTRUM.md) for root causes, source code, install steps and rollback.
 - **Google Wallet tap to pay is verified working and in active use on the owner's configured Android 17 phone.**
   See the [recorded setup and instructions](docs/WALLET-SUCCESS.md) for the attestation-bypass stack, pinned
   payloads, exact configurations, step-by-step sequence and scope. This is not a claim that the release image alone

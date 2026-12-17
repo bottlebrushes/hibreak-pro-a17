@@ -46,6 +46,16 @@
 - Fingerprint **unlock** has not been tested together with the shade's own PIN pad (the lock screen of this
   release); PIN unlock is tested. If a fingerprint doesn't unlock from the shade's lock page, use the PIN.
 
+## Cellular (VoLTE / LTE data on MediaTek Android 12 vendor)
+
+- Out of the box, the GSI lacks MediaTek's Android 12 IMS service, the removed `TelephonyMetrics` diagnostic class
+  it references, and the `MtkTelephonyAssist` data-settings sync bridge (`IMtkRadioEx.syncDataSettingsToMd`), and
+  TrebleDroid's `rw-system.sh` patches `AT+EAIC=2` to `AT+EAIC=3` in tmpfs (which breaks incoming VoLTE ringing on
+  B651). On Spectrum Mobile / Verizon MVNOs this presents as missing VoLTE or `+CME ERROR: 5752` on mobile data.
+- A verified, reversible Magisk module stack (`mtkims` + `hibreakmetrics` + `hibreakeaic2` + `hibreakdatasync`),
+  APN alignment, and Slot 1 (`SIM1`, underside face of the dual-sided tray) checklist are documented in
+  [docs/CELLULAR-SPECTRUM.md](docs/CELLULAR-SPECTRUM.md).
+
 ## Other
 
 - **adb**: USB debugging is off by default and every computer has to be authorised on the phone. The build is a

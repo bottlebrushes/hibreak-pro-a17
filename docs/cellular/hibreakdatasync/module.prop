@@ -1,0 +1,6 @@
+id=hibreakdatasync
+name=HiBreak MTK mobile data sync
+version=1.0
+versionCode=1
+author=Local
+description=Mirrors Android mobile data and data roaming settings to MediaTek IMtkRadioEx/mtkAssist1 via syncDataSettingsToMd (matching stock MtkTelephonyAssist) for Android 17 GSI. Disable and reboot to remove.

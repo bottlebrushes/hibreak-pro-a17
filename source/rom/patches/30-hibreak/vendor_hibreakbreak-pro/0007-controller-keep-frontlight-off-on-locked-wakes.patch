@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HiBreak Pro A17 <hibreak-pro-a17@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 00:00:00 +0000
+Subject: [PATCH] controller: keep frontlight off on locked wakes
+
+---
+ controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/A9AccessibilityService.kt | 17 ++++++++++++++++-
+ 1 file changed, 16 insertions(+), 1 deletion(-)
+
+diff --git a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/A9AccessibilityService.kt b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/A9AccessibilityService.kt
+index a9b15b3..2c24118 100644
+--- a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/A9AccessibilityService.kt
++++ b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/A9AccessibilityService.kt
+@@ -4,6 +4,7 @@ import SystemSettingsManager
+ import android.accessibilityservice.AccessibilityService
+ import android.annotation.SuppressLint
+ import android.app.ActivityManager
++import android.app.KeyguardManager
+ import android.content.ActivityNotFoundException
+ import android.content.BroadcastReceiver
+ import android.content.ComponentName
+@@ -91,12 +92,18 @@ class A9AccessibilityService : AccessibilityService(),
+                     commandRunner.setDisplayAwake(true)
+                     if (overrideNeutral) imageToneManager.resetForSleep() else imageToneManager.apply()
+                     refreshModeManager.applyMode()
+-                    brightnessManager.applyBrightness()
++                    val keyguardLocked =
++                        (getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isKeyguardLocked == true
++                    if (keyguardLocked) brightnessManager.turnOffBrightness()
++                    else brightnessManager.applyBrightness()
+                     // Re-send the driver's auto clean (clean_a2) on every wake. It was sent only once at
+                     // service start, and found off on the owner's phone (Nov 6 2026): much more ghosting.
+                     displaySettingsManager.applySettings()
+                     keyboardModeObserver.start()
+                 }
++                Intent.ACTION_USER_PRESENT -> {
++                    if (isScreenOn) brightnessManager.applyBrightness()
++                }
+             }
+         }
+     }
+@@ -109,7 +116,8 @@ class A9AccessibilityService : AccessibilityService(),
+         override fun onReceive(context: Context, intent: Intent) {
+             // Light and temporary-mode requests (e-ink shade, lock screen) only touch the front light and refresh
+             // mode, so they work even when "allow custom broadcast" is off; the rest still needs it.
+-            val alwaysAllowed = intent.action == "EINK_SET_LIGHT" || intent.action == "EINK_OVERRIDE_MODE"
++            val alwaysAllowed = intent.action == "EINK_SET_LIGHT" || intent.action == "EINK_OVERRIDE_MODE" ||
++                intent.action == "EINK_WAKE_LIGHT"
+             if (!alwaysAllowed && !sharedPreferences.getBoolean("allow_custom_broadcast", false))
+                 return
+ 
+@@ -141,6 +149,10 @@ class A9AccessibilityService : AccessibilityService(),
+                     else brightnessManager.setLevels(intent.getIntExtra("cold", -1), intent.getIntExtra("warm", -1))
+                 }
+ 
++                "EINK_WAKE_LIGHT" -> {
++                    if (isScreenOn) brightnessManager.applyBrightness()
++                }
++
+                 // Temporary mode for overlays such as the lock screen: --ei mode 0..4 (-1 = back to the app's mode).
+                 // --ez neutral true also turns off the per-app image tone (grey darkening) meanwhile.
+                 "EINK_OVERRIDE_MODE" -> {
+@@ -318,6 +330,7 @@ class A9AccessibilityService : AccessibilityService(),
+         filterEink.addAction("EINK_REFRESH_SPEED_FAST")
+         filterEink.addAction("EINK_OVERRIDE_MODE")
+         filterEink.addAction("EINK_SET_LIGHT")
++        filterEink.addAction("EINK_WAKE_LIGHT")
+         brightnessManager.onApplied = { c, w ->
+             try {
+                 android.provider.Settings.Global.putInt(contentResolver, "eink_light_cold", c)

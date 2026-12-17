@@ -45,6 +45,11 @@ final class LockScreen {
     private boolean expanded;
     private int width, height;
     private TextView weatherView;
+    private TextView fpStatus;
+    private int fpFeedbackSeq;
+    private boolean wakeLightSent;
+    private int artPage;
+    private int accPage;
 
     LockScreen(AccessibilityService svc, WindowManager wm, CardFactory cards) {
         this.svc = svc; this.wm = wm; this.cards = cards;
@@ -68,6 +73,7 @@ final class LockScreen {
         }
         width = screenW; height = screenH;
         expanded = false; rotated = false;
+        wakeLightSent = false; artPage = 0; accPage = 0;
         build();
         android.util.Log.i("EinkLock", "lock page shown");
     }
@@ -84,6 +90,7 @@ final class LockScreen {
         hide();
         width = screenW; height = screenH;
         expanded = false; rotated = false;
+        wakeLightSent = false; artPage = 0; accPage = 0;
         build();
         clean();
     }
@@ -108,7 +115,7 @@ final class LockScreen {
         } catch (Exception e) {
             return null;
         } finally {
-            root = null; accordion = null; scroll = null; todoBox = null; weatherView = null; music = m;
+            root = null; accordion = null; scroll = null; todoBox = null; weatherView = null; fpStatus = null; music = m;
             artStage = null; artRow = null; artOverlay = null; artOverlayScroll = null; artCaption = null; artOpen = null;
         }
     }
@@ -126,10 +133,10 @@ final class LockScreen {
     }
 
     void hide() {
-        pinPad = null; pin.setLength(0); unlocking = false;
+        pinPad = null; pin.setLength(0); unlocking = false; wakeLightSent = false;
         if (root == null) return;
         try { wm.removeView(root); } catch (Exception ignored) {}
-        root = null; rootLp = null; accordion = null; todoBox = null;
+        root = null; rootLp = null; accordion = null; todoBox = null; fpStatus = null;
         artStage = null; artRow = null; artOverlay = null; artOverlayScroll = null; artCaption = null; artOpen = null;
         unwatchMusic();
         einkMode(-1);
@@ -194,6 +201,7 @@ final class LockScreen {
             float downY;
             boolean fromBottom;
             @Override public boolean onInterceptTouchEvent(MotionEvent e) {
+                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) notifyUserTouch();
                 if (pinPad != null) return false;
                 switch (e.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
@@ -245,11 +253,12 @@ final class LockScreen {
     /** (Re)draw the page for the current style into root. */
     private void populate() {
         root.removeAllViews();
-        accordion = null; scroll = null; weatherView = null;
+        accordion = null; scroll = null; weatherView = null; fpStatus = null;
         artStage = null; artRow = null; artOverlay = null; artOverlayScroll = null; artCaption = null;
         String chosen = style;
         if (music != null) style = "music";
         try { populateStyle(); } finally { style = chosen; }
+        mountFpStatus();
     }
 
     private void populateStyle() {
@@ -696,6 +705,7 @@ final class LockScreen {
 
     /** "<title> at <time>" for the next timed calendar event in the coming 24 hours, or null. */
     private String nextEvent() {
+        if (!LockStyles.isUserUnlocked(svc)) return null;
         long now = System.currentTimeMillis();
         for (Agenda.Event e : Agenda.between(svc, now, now + 86_400_000L)) {
             if (e.allDay || e.begin < now) continue;
@@ -716,14 +726,33 @@ final class LockScreen {
     private void fillArtNotifs() {
         if (artRow == null) return;
         java.util.LinkedHashMap<String, List<StatusBarNotification>> groups = new java.util.LinkedHashMap<>();
-        for (StatusBarNotification s : NotifService.visible())
-            groups.computeIfAbsent(s.getPackageName(), k -> new java.util.ArrayList<>()).add(s);
+        if (LockStyles.isUserUnlocked(svc)) {
+            for (StatusBarNotification s : NotifService.visible())
+                groups.computeIfAbsent(s.getPackageName(), k -> new java.util.ArrayList<>()).add(s);
+        }
         if (artOpen != null && !groups.containsKey(artOpen)) artOpen = null; // its last notification went
 
+        java.util.List<java.util.Map.Entry<String, List<StatusBarNotification>>> entries = new java.util.ArrayList<>(groups.entrySet());
+        final int pageSize = 4;
+        int maxPage = entries.isEmpty() ? 0 : (entries.size() - 1) / pageSize;
+        if (artPage < 0) artPage = 0;
+        if (artPage > maxPage) artPage = maxPage;
+        int start = artPage * pageSize;
+        int end = Math.min(entries.size(), start + pageSize);
+
         artRow.removeAllViews();
-        int shown = 0;
-        for (java.util.Map.Entry<String, List<StatusBarNotification>> g : groups.entrySet()) {
-            if (shown == 4) break;
+        if (start > 0) {
+            TextView prev = Ui.text(svc, "\u2039" + start, 13, Ui.INK);
+            prev.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            prev.setGravity(Gravity.CENTER);
+            prev.setBackground(Ui.box(svc, 30 * 0.3f, false));
+            prev.setOnClickListener(v -> { artPage--; fillArtNotifs(); });
+            LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(dp(34), dp(30));
+            pl.setMargins(dp(4), 0, dp(4), 0);
+            artRow.addView(prev, pl);
+        }
+        for (int i = start; i < end; i++) {
+            java.util.Map.Entry<String, List<StatusBarNotification>> g = entries.get(i);
             final String pkg = g.getKey();
             boolean on = pkg.equals(artOpen);
             FrameLayout sq = new FrameLayout(svc);
@@ -734,21 +763,25 @@ final class LockScreen {
             sq.addView(ic, new FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER));
             sq.setContentDescription(appName(pkg));
             sq.setOnClickListener(v -> { artOpen = pkg.equals(artOpen) ? null : pkg; fillArtNotifs(); });
+            attachHorizontalPager(sq, () -> { if (artPage < maxPage) { artPage++; fillArtNotifs(); } },
+                    () -> { if (artPage > 0) { artPage--; fillArtNotifs(); } });
             LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(dp(56), dp(56));
             l.setMargins(dp(6), 0, dp(6), 0);
             artRow.addView(sq, l);
-            shown++;
         }
-        int more = groups.size() - shown;
+        int more = entries.size() - end;
         if (more > 0) {
             TextView m = Ui.text(svc, "+" + more, 13, Ui.INK);
             m.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             m.setGravity(Gravity.CENTER);
             m.setBackground(Ui.box(svc, 30 * 0.3f, false));
-            LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(dp(30), dp(30));
+            m.setOnClickListener(v -> { artPage++; fillArtNotifs(); });
+            LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(dp(34), dp(30));
             ml.setMargins(dp(4), 0, dp(6), 0);
             artRow.addView(m, ml);
         }
+        attachHorizontalPager(artRow, () -> { if (artPage < maxPage) { artPage++; fillArtNotifs(); } },
+                () -> { if (artPage > 0) { artPage--; fillArtNotifs(); } });
 
         artOverlay.removeAllViews();
         boolean open = artOpen != null;
@@ -1070,8 +1103,10 @@ final class LockScreen {
             scroll.setLayoutParams(p);
             scroll.scrollTo(0, 0);
         }
-        List<StatusBarNotification> list = NotifService.visible();
+        List<StatusBarNotification> list = LockStyles.isUserUnlocked(svc)
+                ? NotifService.visible() : java.util.Collections.emptyList();
         if (list.isEmpty()) {
+            accPage = 0;
             // last one swiped away: close the list, back to the quality refresh mode
             if (expanded) {
                 expanded = false;
@@ -1100,28 +1135,62 @@ final class LockScreen {
                 c.addView(ic, il);
                 shown++;
             }
-            TextView t = Ui.text(svc, list.size() + (list.size() == 1 ? " notification" : " notifications"), 16, Ui.INK);
+            String summary = list.size() > 4
+                    ? "+" + (list.size() - 4) + " more (" + list.size() + ")"
+                    : list.size() + (list.size() == 1 ? " notification" : " notifications");
+            TextView t = Ui.text(svc, summary, 16, Ui.INK);
             LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f);
             tl.leftMargin = dp(4);
             c.addView(t, tl);
             if (!iconsOnly) {
                 c.addView(Ui.icon(svc, R.drawable.i_more, Ui.INK, 26));
-                c.setOnClickListener(v -> { expanded = true; fillAccordion(); updateEinkMode(); });
+                c.setOnClickListener(v -> { expanded = true; accPage = 0; fillAccordion(); updateEinkMode(); });
             }
             accordion.addView(c, new LinearLayout.LayoutParams(-1, -2));
             return;
         }
-        // expanded: header row to collapse, then one card per notification (capped so the clock stays visible)
-        TextView collapse = Ui.text(svc, "Hide notifications", 14, Ui.MUTED);
-        collapse.setGravity(Gravity.END);
-        collapse.setPadding(0, 0, dp(6), dp(8));
-        collapse.setOnClickListener(v -> { expanded = false; fillAccordion(); updateEinkMode(); });
-        accordion.addView(collapse, new LinearLayout.LayoutParams(-1, -2));
-        int n = 0;
-        for (StatusBarNotification s : list) {
-            if (n++ == 6) break;
+        // expanded: paged cards (4 per page) with horizontal swipe left/right + tap paging
+        final int pageSize = 4;
+        int maxPage = (list.size() - 1) / pageSize;
+        if (accPage < 0) accPage = 0;
+        if (accPage > maxPage) accPage = maxPage;
+        int start = accPage * pageSize;
+        int end = Math.min(list.size(), start + pageSize);
+
+        LinearLayout bar = new LinearLayout(svc);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(4), 0, dp(6), dp(8));
+        if (maxPage > 0) {
+            TextView prev = Ui.text(svc, "\u2039 Prev", 14, accPage > 0 ? Ui.INK : Ui.MUTED);
+            prev.setPadding(dp(4), dp(2), dp(10), dp(2));
+            if (accPage > 0) prev.setOnClickListener(v -> { accPage--; fillAccordion(); });
+            bar.addView(prev, new LinearLayout.LayoutParams(-2, -2));
+            int rem = list.size() - end;
+            String label = rem > 0 ? (accPage + 1) + "/" + (maxPage + 1) + " (+" + rem + ")" : (accPage + 1) + "/" + (maxPage + 1);
+            TextView pg = Ui.text(svc, label, 13, Ui.MUTED);
+            pg.setPadding(dp(4), dp(2), dp(10), dp(2));
+            bar.addView(pg, new LinearLayout.LayoutParams(-2, -2));
+            TextView next = Ui.text(svc, "Next \u203A", 14, accPage < maxPage ? Ui.INK : Ui.MUTED);
+            next.setPadding(dp(4), dp(2), dp(8), dp(2));
+            if (accPage < maxPage) next.setOnClickListener(v -> { accPage++; fillAccordion(); });
+            bar.addView(next, new LinearLayout.LayoutParams(-2, -2));
+        }
+        bar.addView(new View(svc), new LinearLayout.LayoutParams(0, 1, 1f));
+        TextView collapse = Ui.text(svc, "Hide", 14, Ui.MUTED);
+        collapse.setPadding(dp(8), dp(2), dp(2), dp(2));
+        collapse.setOnClickListener(v -> { expanded = false; accPage = 0; fillAccordion(); updateEinkMode(); });
+        bar.addView(collapse, new LinearLayout.LayoutParams(-2, -2));
+        accordion.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+
+        Runnable goNext = () -> { if (accPage < maxPage) { accPage++; fillAccordion(); } };
+        Runnable goPrev = () -> { if (accPage > 0) { accPage--; fillAccordion(); } };
+        attachHorizontalPager(accordion, goNext, goPrev);
+        for (int i = start; i < end; i++) {
+            final StatusBarNotification s = list.get(i);
             View card = cards.card(s, false, false);
             card.setOnClickListener(v -> openAfterUnlock(s));
+            attachHorizontalPager(card, goNext, goPrev);
             LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-1, -2);
             cl.bottomMargin = dp(8);
             accordion.addView(card, cl);
@@ -1358,11 +1427,103 @@ final class LockScreen {
         root_post(() -> { hide(); clean(); }, 700);
     }
 
+    private void notifyUserTouch() {
+        if (wakeLightSent || root == null) return;
+        wakeLightSent = true;
+        try { svc.sendBroadcast(new android.content.Intent("EINK_WAKE_LIGHT")); } catch (Exception ignored) {}
+    }
+
+    private void mountFpStatus() {
+        if (root == null) return;
+        fpStatus = Ui.text(svc, "", 14, Ui.INK);
+        fpStatus.setGravity(Gravity.CENTER);
+        fpStatus.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        fpStatus.setBackground(Ui.box(svc, 10, false));
+        fpStatus.setPadding(dp(16), dp(8), dp(16), dp(8));
+        fpStatus.setVisibility(View.GONE);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        lp.bottomMargin = dp(64);
+        root.addView(fpStatus, lp);
+    }
+
+    /** Called by ShadeService when SystemUI reports fingerprint failure/help/lockout while locked. */
+    void onBiometricFeedback(String message, boolean lockout) {
+        final String msg = (message == null || message.isEmpty()) ? "Fingerprint not recognized" : message;
+        root_post(() -> {
+            if (root == null) return;
+            notifyUserTouch();
+            try {
+                android.os.Vibrator vib = svc.getSystemService(android.os.Vibrator.class);
+                if (vib != null && vib.hasVibrator()) {
+                    vib.vibrate(android.os.VibrationEffect.createWaveform(new long[]{0, 35, 50, 35}, -1));
+                }
+            } catch (Exception ignored) {}
+            final int seq = ++fpFeedbackSeq;
+            if (pinPad != null && pinMsg != null) {
+                pinMsg.setText(msg);
+                pinMsg.setTextColor(Ui.INK);
+                if (!lockout) {
+                    root_post(() -> {
+                        if (seq == fpFeedbackSeq && pinMsg != null && !unlocking) {
+                            pinMsg.setText("or use your fingerprint");
+                            pinMsg.setTextColor(Ui.MUTED);
+                        }
+                    }, 3000);
+                }
+            }
+            if (fpStatus != null) {
+                fpStatus.setText(msg);
+                fpStatus.setVisibility(View.VISIBLE);
+                if (!lockout) {
+                    root_post(() -> {
+                        if (seq == fpFeedbackSeq && fpStatus != null) fpStatus.setVisibility(View.GONE);
+                    }, 3000);
+                }
+            }
+        }, 0);
+    }
+
+    private void attachHorizontalPager(View v, Runnable onNext, Runnable onPrev) {
+        final int thresh = dp(36);
+        final int slop = dp(10);
+        v.setOnTouchListener(new View.OnTouchListener() {
+            float downX, downY;
+            boolean swiping;
+            @Override public boolean onTouch(View view, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downX = e.getRawX(); downY = e.getRawY(); swiping = false;
+                        return false;
+                    case MotionEvent.ACTION_MOVE: {
+                        float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
+                        if (!swiping && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                            swiping = true;
+                            if (view.getParent() != null) view.getParent().requestDisallowInterceptTouchEvent(true);
+                        }
+                        return swiping;
+                    }
+                    case MotionEvent.ACTION_UP:
+                        if (swiping) {
+                            float dx = e.getRawX() - downX;
+                            if (dx < -thresh) onNext.run();
+                            else if (dx > thresh) onPrev.run();
+                            swiping = false;
+                            return true;
+                        }
+                        return false;
+                    case MotionEvent.ACTION_CANCEL:
+                        swiping = false;
+                        return false;
+                    default:
+                        return false;
+                }
+            }
+        });
+    }
+
     /** Ask the e-ink controller for a temporary refresh mode (0 Regal .. 4 Hyper, -1 = back to normal). */
     private void einkMode(int mode) {
         if (mode == lastEinkMode) return;
-        // leaving Extreme for the quality mode: one full clean wipes the fast mode's ghosting
-        if (lastEinkMode == MODE_FAST && mode == MODE_QUALITY) clean();
         lastEinkMode = mode;
         android.util.Log.i("EinkLock", "EINK_OVERRIDE_MODE " + mode);
         svc.sendBroadcast(new android.content.Intent("EINK_OVERRIDE_MODE")
@@ -1386,12 +1547,12 @@ final class LockScreen {
     }
 
     private android.content.SharedPreferences prefs() {
-        return svc.getSharedPreferences("shade", android.content.Context.MODE_PRIVATE);
+        return LockStyles.prefs(svc);
     }
 
     /** The weather line comes from the Weather app's forecast; refresh it when it is over half an hour old. */
     private void fetchWeatherAsync() {
-        if (Weather.fresh(svc)) return;
+        if (!LockStyles.isUserUnlocked(svc) || Weather.fresh(svc)) return;
         Weather.refreshAsync(svc, f -> {
             TextView wv = weatherView;
             if (f != null && wv != null) wv.setText(Weather.lockLine(f));

@@ -1,0 +1,110 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: hibreak <hibreak@localhost>
+Date: Thu, 17 Dec 2026 00:00:00 +0000
+Subject: [PATCH] SystemUI: broadcast fingerprint feedback and e-ink keyguard signals
+
+
+diff --git a/packages/SystemUI/src/com/android/keyguard/KeyguardUpdateMonitor.java b/packages/SystemUI/src/com/android/keyguard/KeyguardUpdateMonitor.java
+index 616ae8074..873826487 100644
+--- a/packages/SystemUI/src/com/android/keyguard/KeyguardUpdateMonitor.java
++++ b/packages/SystemUI/src/com/android/keyguard/KeyguardUpdateMonitor.java
+@@ -1001,8 +1001,22 @@ public class KeyguardUpdateMonitor implements TrustManager.TrustListener, CoreSt
+                 });
+     }
+ 
++    private void sendEinkFingerprintFeedback(String message, boolean lockout) {
++        if (message == null || message.isEmpty()
++                || !android.os.SystemProperties.getBoolean(
++                        "ro.bigme.force_client_composition", false)) {
++            return;
++        }
++        mContext.sendBroadcast(new Intent("local.eink.shade.FINGERPRINT_FEEDBACK")
++                .setPackage("local.eink.shade")
++                .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY)
++                .putExtra("message", message)
++                .putExtra("lockout", lockout));
++    }
++
+     private void handleFingerprintAuthFailed() {
+         Assert.isMainThread();
++        sendEinkFingerprintFeedback("Fingerprint not recognized", false);
+         if (mHandler.hasCallbacks(mFpCancelNotReceived)) {
+             mLogger.d("handleFingerprintAuthFailed()"
+                     + " triggered while waiting for cancellation, removing watchdog");
+@@ -1076,6 +1090,7 @@ public class KeyguardUpdateMonitor implements TrustManager.TrustListener, CoreSt
+ 
+     private void handleFingerprintHelp(int msgId, String helpString) {
+         Assert.isMainThread();
++        sendEinkFingerprintFeedback(helpString, false);
+         for (int i = 0; i < mCallbacks.size(); i++) {
+             KeyguardUpdateMonitorCallback cb = mCallbacks.get(i).get();
+             if (cb != null) {
+@@ -1114,6 +1129,14 @@ public class KeyguardUpdateMonitor implements TrustManager.TrustListener, CoreSt
+ 
+     private void handleFingerprintError(int msgId, String errString) {
+         Assert.isMainThread();
++        if (msgId != android.hardware.biometrics.BiometricFingerprintConstants
++                .FINGERPRINT_ERROR_CANCELED
++                && msgId != android.hardware.biometrics.BiometricFingerprintConstants
++                .FINGERPRINT_ERROR_USER_CANCELED) {
++            sendEinkFingerprintFeedback(errString,
++                    msgId == FingerprintManager.FINGERPRINT_ERROR_LOCKOUT
++                            || msgId == FingerprintManager.FINGERPRINT_ERROR_LOCKOUT_PERMANENT);
++        }
+         if (mHandler.hasCallbacks(mFpCancelNotReceived)) {
+             mHandler.removeCallbacks(mFpCancelNotReceived);
+         }
+diff --git a/packages/SystemUI/src/com/android/systemui/keyguard/data/repository/KeyguardTransitionRepository.kt b/packages/SystemUI/src/com/android/systemui/keyguard/data/repository/KeyguardTransitionRepository.kt
+index f916b066b..8f9ea619a 100644
+--- a/packages/SystemUI/src/com/android/systemui/keyguard/data/repository/KeyguardTransitionRepository.kt
++++ b/packages/SystemUI/src/com/android/systemui/keyguard/data/repository/KeyguardTransitionRepository.kt
+@@ -224,6 +224,10 @@ constructor(
+                 // An animator was provided, so use it to run the transition
+                 animator.setFloatValues(startingValue, 1f)
+                 animator.duration = ((1f - startingValue) * animator.duration).toLong()
++                if (android.os.SystemProperties.getBoolean(
++                        "ro.bigme.force_client_composition", false)) {
++                    animator.duration = 0
++                }
+                 val updateListener = AnimatorUpdateListener { animation ->
+                     emitTransition(
+                         TransitionStep(
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/StatusBarStateControllerImpl.java b/packages/SystemUI/src/com/android/systemui/statusbar/StatusBarStateControllerImpl.java
+index 115043279..1f1da4e55 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/StatusBarStateControllerImpl.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/StatusBarStateControllerImpl.java
+@@ -473,7 +473,9 @@ public class StatusBarStateControllerImpl implements
+         ObjectAnimator darkAnimator = ObjectAnimator.ofFloat(
+                 this, SET_DARK_AMOUNT_PROPERTY, mDozeAmountTarget);
+         darkAnimator.setInterpolator(Interpolators.LINEAR);
+-        darkAnimator.setDuration(StackStateAnimator.ANIMATION_DURATION_WAKEUP);
++        darkAnimator.setDuration(android.os.SystemProperties.getBoolean(
++                "ro.bigme.force_client_composition", false)
++                ? 0 : StackStateAnimator.ANIMATION_DURATION_WAKEUP);
+         darkAnimator.start();
+         return darkAnimator;
+     }
+diff --git a/services/core/java/com/android/server/power/Notifier.java b/services/core/java/com/android/server/power/Notifier.java
+index e334af481..304828c09 100644
+--- a/services/core/java/com/android/server/power/Notifier.java
++++ b/services/core/java/com/android/server/power/Notifier.java
+@@ -751,6 +751,16 @@ public class Notifier {
+                 Slog.e(TAG, "no Interactivity entry for groupId:" + groupId);
+                 return;
+             }
++            if (groupId == android.view.Display.DEFAULT_DISPLAY_GROUP
++                    && android.os.SystemProperties.getBoolean(
++                            "ro.bigme.force_client_composition", false)) {
++                try {
++                    android.os.SystemProperties.set("vendor.xrz.hibreak_sleep",
++                            interactivity.isInteractive ? "0" : "1");
++                } catch (RuntimeException e) {
++                    Slog.w(TAG, "Could not set vendor.xrz.hibreak_sleep", e);
++                }
++            }
+             final int changeReason = interactivity.changeReason;
+             if (interactivity.isInteractive) {
+                 mHandler.post(
+
+--
+2.43.0

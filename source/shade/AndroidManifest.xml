@@ -38,7 +38,7 @@
   <permission android:name="local.eink.shade.permission.LOCK_PAGE" android:protectionLevel="signature" />
   <!-- each launcher icon has its own task, so one icon never brings back another screen of this app -->
   <application android:label="E-ink Shade" android:icon="@drawable/i_manage" android:allowBackup="false">
-    <service android:name=".ShadeService" android:exported="true"
+    <service android:name=".ShadeService" android:directBootAware="true" android:exported="true"
         android:label="E-ink Shade"
         android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
       <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
@@ -50,7 +50,7 @@
       <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
     </service>
     <receiver android:name=".WallpaperReceiver" android:exported="true" />
-    <provider android:name=".LockPageProvider" android:authorities="local.eink.shade.lockpage" android:exported="true"
+    <provider android:name=".LockPageProvider" android:directBootAware="true" android:authorities="local.eink.shade.lockpage" android:exported="true"
         android:readPermission="local.eink.shade.permission.LOCK_PAGE" />
     <activity android:name=".ShadeSettingsActivity" android:exported="true" android:taskAffinity="local.eink.shade.settings" android:label="Notification shade"
         android:icon="@drawable/i_manage" android:theme="@android:style/Theme.Material.Light.NoActionBar">

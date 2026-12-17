@@ -50,7 +50,9 @@ import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -66,6 +68,7 @@ public class ShadeService extends AccessibilityService implements NotifService.L
     private boolean expanded;
     private final Set<String> expandedCards = new HashSet<>();
     private final Set<String> collapsedCards = new HashSet<>();
+    private final Set<String> expandedGroups = new HashSet<>();
     private TextView offBtn, autoBtn; private int lastBright = 40;
     private ImageView headerChev;
     private final List<Tile> tiles = new ArrayList<>();
@@ -92,8 +95,10 @@ public class ShadeService extends AccessibilityService implements NotifService.L
         wm = getSystemService(WindowManager.class);
         measureBars();
         NotifService.listener = this;
-        try { PlatformControls.ensureNotificationAccess(this); }
-        catch (SecurityException e) { android.util.Log.w("EinkShade", "notification access", e); }
+        if (LockStyles.isUserUnlocked(this)) {
+            try { PlatformControls.ensureNotificationAccess(this); }
+            catch (SecurityException e) { android.util.Log.w("EinkShade", "notification access", e); }
+        }
         PlatformControls.setStatusBarDisabled(this, true);
         setupTorch();
         addTrigger();
@@ -104,8 +109,10 @@ public class ShadeService extends AccessibilityService implements NotifService.L
             android.app.KeyguardManager km = getSystemService(android.app.KeyguardManager.class);
             if (lock != null && km != null && km.isKeyguardLocked()) lock.showIfLocked(screenW, screenH);
         }, 800);
-        refreshWeather();
-        scheduleLockPage(3000);
+        if (LockStyles.isUserUnlocked(this)) {
+            refreshWeather();
+            scheduleLockPage(3000);
+        }
         // The keyguard reports "locked" as the phone starts going to sleep, ~0.5 s before ACTION_SCREEN_OFF. Showing our
         // page then gets it drawn before the panel freezes, so the stock keyguard/dream clock never shows first.
         try {
@@ -136,6 +143,23 @@ public class ShadeService extends AccessibilityService implements NotifService.L
         registerReceiver(new BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent i) { if (lock != null) lock.turnPage(i.getIntExtra("d", 1)); }
         }, new IntentFilter("local.eink.shade.LOCK_PAGE"), Context.RECEIVER_EXPORTED);
+        registerReceiver(new BroadcastReceiver() {
+            @Override public void onReceive(Context c, Intent i) {
+                if (!LockStyles.isUserUnlocked(ShadeService.this)) return;
+                refreshWeather();
+                if (cards != null) fillCards();
+                if (lock != null) { lock.refreshNotifications(); lock.preview(screenW, screenH); }
+                scheduleLockPage(0);
+                try { PlatformControls.ensureNotificationAccess(ShadeService.this); }
+                catch (SecurityException e) { android.util.Log.w("EinkShade", "notification access", e); }
+            }
+        }, new IntentFilter(Intent.ACTION_USER_UNLOCKED), Context.RECEIVER_EXPORTED);
+        registerReceiver(new BroadcastReceiver() {
+            @Override public void onReceive(Context c, Intent i) {
+                if (lock != null) lock.onBiometricFeedback(i.getStringExtra("message"),
+                        i.getBooleanExtra("lockout", false));
+            }
+        }, new IntentFilter("local.eink.shade.FINGERPRINT_FEEDBACK"), Context.RECEIVER_EXPORTED);
     }
 
     @Override public boolean onUnbind(Intent intent) {
@@ -276,11 +300,12 @@ public class ShadeService extends AccessibilityService implements NotifService.L
                     send(open.getNotification().contentIntent);
                     if ((open.getNotification().flags & Notification.FLAG_AUTO_CANCEL) != 0) NotifService.dismiss(open);
                 }
-                einkClean(250);
-                // home-screen widgets: today's agenda and the weather (fetched again when over half an hour old)
-                CalendarWidget.updateAll(ShadeService.this);
-                WeatherWidget.updateAll(ShadeService.this);
-                refreshWeather();
+                if (LockStyles.isUserUnlocked(ShadeService.this)) {
+                    // home-screen widgets: today's agenda and the weather (fetched again when over half an hour old)
+                    CalendarWidget.updateAll(ShadeService.this);
+                    WeatherWidget.updateAll(ShadeService.this);
+                    refreshWeather();
+                }
             } else if (Intent.ACTION_CLOSE_SYSTEM_DIALOGS.equals(a)) {
                 String why = i.getStringExtra("reason");
                 if ("homekey".equals(why) || "recentapps".equals(why)) closePanel(true);
@@ -450,7 +475,7 @@ public class ShadeService extends AccessibilityService implements NotifService.L
         try { wm.removeView(panel); } catch (Exception ignored) {}
         panel = null; grid = null; cards = null; extraRow = null; slider = null; coolBar = null; warmBar = null;
         expanded = false;
-        if (clean) einkClean(200);
+        // Routine shade open/close does not need a full e-ink flash.
     }
 
     /**
@@ -806,7 +831,7 @@ public class ShadeService extends AccessibilityService implements NotifService.L
         PlatformControls.setBrightness(this, b);
     }
 
-    private android.content.SharedPreferences prefs() { return getSharedPreferences("shade", MODE_PRIVATE); }
+    private android.content.SharedPreferences prefs() { return LockStyles.prefs(this); }
     private boolean expandDefault() { return prefs().getBoolean("expand_default", false); }
     private void setExpandDefault(boolean v) { prefs().edit().putBoolean("expand_default", v).apply(); }
 
@@ -1045,7 +1070,7 @@ public class ShadeService extends AccessibilityService implements NotifService.L
                 closePanel(false);
                 main.postDelayed(() -> saveScreenshot(LockStyles.currentFile(this), null), 700);
                 return;
-            case "refresh": closePanel(true); return;
+            case "refresh": closePanel(false); einkClean(120); return;
             case "dnd": PlatformControls.setDnd(this, !t.active); break;
             case "nfc": PlatformControls.setNfc(this, !t.active); break;
             case "settings": launch(new Intent(Settings.ACTION_SETTINGS)); return;
@@ -1117,16 +1142,31 @@ public class ShadeService extends AccessibilityService implements NotifService.L
         if (cards == null) return;
         cards.removeAllViews();
         int clearable = 0, expandableCount = 0;
-        for (StatusBarNotification sbn : NotifService.visible()) {
-            if (sbn.isClearable()) clearable++;
-            boolean exp = isExpandable(sbn.getNotification());
-            if (exp) expandableCount++;
-            boolean open = exp && (expandDefault() ? !collapsedCards.contains(sbn.getKey())
-                                                   : expandedCards.contains(sbn.getKey()));
-            View card = card(sbn, open, CARD_PANEL);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-            lp.bottomMargin = Ui.dp(this, 9);
-            cards.addView(card, lp);
+        List<StatusBarNotification> visible;
+        try { visible = NotifService.visible(); } catch (Exception e) { visible = new ArrayList<>(); }
+        Map<String, List<StatusBarNotification>> groups = new LinkedHashMap<>();
+        for (StatusBarNotification sbn : visible) {
+            groups.computeIfAbsent(sbn.getPackageName(), k -> new ArrayList<>()).add(sbn);
+        }
+        expandedGroups.retainAll(groups.keySet());
+        for (Map.Entry<String, List<StatusBarNotification>> entry : groups.entrySet()) {
+            String pkg = entry.getKey();
+            List<StatusBarNotification> group = entry.getValue();
+            for (StatusBarNotification sbn : group) {
+                if (sbn.isClearable()) clearable++;
+                if (isExpandable(sbn.getNotification())) expandableCount++;
+            }
+            if (group.size() >= 3) {
+                if (expandedGroups.contains(pkg)) addExpandedGroup(pkg, group);
+                else addCollapsedGroup(pkg, group);
+            } else {
+                for (StatusBarNotification sbn : group) {
+                    boolean exp = isExpandable(sbn.getNotification());
+                    boolean open = exp && (expandDefault() ? !collapsedCards.contains(sbn.getKey())
+                                                           : expandedCards.contains(sbn.getKey()));
+                    addCardView(card(sbn, open, CARD_PANEL));
+                }
+            }
         }
         // clear-all: the list's last row, centred under the last card (it never covers a card)
         if (clearable > 0) {
@@ -1149,6 +1189,77 @@ public class ShadeService extends AccessibilityService implements NotifService.L
             headerChev.setVisibility(expandableCount > 0 ? View.VISIBLE : View.INVISIBLE);
             headerChev.setImageDrawable(Ui.icon(this, expandDefault() ? R.drawable.i_less : R.drawable.i_more, Ui.INK, 30).getDrawable());
         }
+    }
+
+    private void addCardView(View view) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = Ui.dp(this, 9);
+        cards.addView(view, lp);
+    }
+
+    private void addCollapsedGroup(String pkg, List<StatusBarNotification> group) {
+        StatusBarNotification newest = group.get(0);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(this, 12), Ui.dp(this, 9), Ui.dp(this, 10), Ui.dp(this, 10));
+        box.setBackground(Ui.box(this, 12, false));
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView icon = new ImageView(this);
+        try {
+            Drawable d = getPackageManager().getApplicationIcon(pkg);
+            d.mutate().setTint(Ui.INK);
+            icon.setImageDrawable(d);
+        } catch (Exception ignored) {}
+        head.addView(icon, new LinearLayout.LayoutParams(Ui.dp(this, 20), Ui.dp(this, 20)));
+        TextView title = Ui.text(this, appName(pkg) + " \u00B7 " + group.size(), 16, Ui.INK);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1);
+        tlp.leftMargin = Ui.dp(this, 8);
+        head.addView(title, tlp);
+        head.addView(Ui.icon(this, R.drawable.i_more, Ui.INK, 24));
+        box.addView(head);
+        List<CharSequence> lines = bodyLines(newest.getNotification(), false);
+        if (!lines.isEmpty()) {
+            TextView preview = Ui.text(this, lines.get(0), 16, Ui.INK);
+            preview.setMaxLines(1);
+            preview.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, -2);
+            plp.topMargin = Ui.dp(this, 6);
+            box.addView(preview, plp);
+        }
+        TextView more = Ui.text(this, "+" + (group.size() - 1) + " more \u00B7 Tap to expand", 13, Ui.MUTED);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-1, -2);
+        mlp.topMargin = Ui.dp(this, 4);
+        box.addView(more, mlp);
+        box.setOnClickListener(v -> { expandedGroups.add(pkg); fillCards(); });
+        addCardView(box);
+    }
+
+    private void addExpandedGroup(String pkg, List<StatusBarNotification> group) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(this, 12), Ui.dp(this, 9), Ui.dp(this, 10), Ui.dp(this, 10));
+        box.setBackground(Ui.box(this, 14, false));
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = Ui.text(this, appName(pkg) + " · " + group.size(), 16, Ui.INK);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView dismiss = Ui.text(this, "✕ Dismiss all", 13, Ui.MUTED);
+        dismiss.setOnClickListener(v -> { for (StatusBarNotification s : group) NotifService.hide(s); expandedGroups.remove(pkg); fillCards(); });
+        head.addView(dismiss);
+        ImageView less = Ui.icon(this, R.drawable.i_less, Ui.INK, 24);
+        less.setOnClickListener(v -> { expandedGroups.remove(pkg); fillCards(); });
+        head.addView(less);
+        box.addView(head);
+        for (StatusBarNotification s : group) {
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
+            clp.topMargin = Ui.dp(this, 8);
+            box.addView(card(s, false, CARD_PANEL), clp);
+        }
+        box.setOnClickListener(v -> {});
+        addCardView(box);
     }
 
     /** Where a notification card is shown: the open shade, a peek banner, the lock screen's list, or inside a lock-screen
@@ -1403,6 +1514,6 @@ public class ShadeService extends AccessibilityService implements NotifService.L
         if (banner == null) return;
         try { wm.removeView(banner); } catch (Exception ignored) {}
         banner = null;
-        einkClean(80);
+        // Small banners do not need a full e-ink flash.
     }
 }

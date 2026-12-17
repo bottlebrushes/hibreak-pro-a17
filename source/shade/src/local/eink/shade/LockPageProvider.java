@@ -17,7 +17,7 @@ import java.io.FileNotFoundException;
 public final class LockPageProvider extends ContentProvider {
     static final String FILE = "lockpage.png";
 
-    static File file(android.content.Context c) { return new File(c.getFilesDir(), FILE); }
+    static File file(android.content.Context c) { return new File(LockStyles.dpCtx(c).getFilesDir(), FILE); }
 
     @Override public boolean onCreate() { return true; }
 

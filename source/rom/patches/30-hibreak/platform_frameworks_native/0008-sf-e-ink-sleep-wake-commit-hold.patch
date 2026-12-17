@@ -1,0 +1,84 @@
+From 8cbd1ea85c37e4a9382824586332177a83abe921 Mon Sep 17 00:00:00 2001
+From: HiBreak Pro A17 <hibreak-pro-a17@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 04:38:51 +0100
+Subject: [PATCH] sf: e-ink sleep/wake commit hold
+
+Watch vendor.xrz.hibreak_sleep (written by PowerManager Notifier) and hold panel commits via vendor.xrz.disable_commit for a bounded window (600 ms entering sleep, 150 ms waking) before releasing and triggering a repaint, suppressing intermediate stock Keyguard and 1-bit wake frames.
+---
+ services/surfaceflinger/SurfaceFlinger.cpp | 35 ++++++++++++++++++++++
+ services/surfaceflinger/SurfaceFlinger.h   |  6 ++++
+ 2 files changed, 41 insertions(+)
+
+diff --git a/services/surfaceflinger/SurfaceFlinger.cpp b/services/surfaceflinger/SurfaceFlinger.cpp
+index cb505e1..ef3a4af 100644
+--- a/services/surfaceflinger/SurfaceFlinger.cpp
++++ b/services/surfaceflinger/SurfaceFlinger.cpp
+@@ -3438,6 +3438,7 @@ CompositeResultsPerDisplay SurfaceFlinger::composite(
+     }
+     if (base::GetBoolProperty("ro.bigme.force_client_composition", false)) {
+         updateEinkTouch(einkOverlayVisible);
++        updateEinkSleep();
+     }
+     setupOutputsForReadback(refreshArgs.outputs);
+ 
+@@ -10067,6 +10068,40 @@ void SurfaceFlinger::updateEinkTouch(bool overlayVisible) {
+     }
+ }
+ 
++void SurfaceFlinger::updateEinkSleep() {
++    bool asleep = mEinkSleepActive;
++    if (!mEinkSleepProp) {
++        mEinkSleepProp = __system_property_find("vendor.xrz.hibreak_sleep");
++        if (!mEinkSleepProp) return;
++        char value[PROP_VALUE_MAX] = {};
++        __system_property_read(mEinkSleepProp, nullptr, value);
++        mEinkSleepSerial = __system_property_serial(mEinkSleepProp);
++        asleep = value[0] == '1';
++    } else {
++        const uint32_t serial = __system_property_serial(mEinkSleepProp);
++        if (serial == mEinkSleepSerial) return;
++        char value[PROP_VALUE_MAX] = {};
++        __system_property_read(mEinkSleepProp, nullptr, value);
++        mEinkSleepSerial = serial;
++        asleep = value[0] == '1';
++    }
++    if (asleep == mEinkSleepActive) return;
++    mEinkSleepActive = asleep;
++    base::SetProperty("vendor.xrz.disable_commit", "1");
++    mEinkSleepHold = true;
++    const uint64_t generation = ++mEinkSleepGeneration;
++    const auto delay = asleep ? ms2ns(600) : ms2ns(150);
++    static_cast<void>(mScheduler->scheduleDelayed(
++            [this, generation]() FTL_FAKE_GUARD(kMainThreadContext) {
++                if (mEinkSleepHold && generation == mEinkSleepGeneration) {
++                    base::SetProperty("vendor.xrz.disable_commit", "0");
++                    mEinkSleepHold = false;
++                    scheduleRepaint();
++                }
++            },
++            delay));
++}
++
+ // Arm one full-panel XRZ clear for the next client-composed frame. The vendor
+ // composer consumes this mailbox on commit and resets it to -1 when successful.
+ void SurfaceFlinger::forceEinkClear(int32_t mode) {
+diff --git a/services/surfaceflinger/SurfaceFlinger.h b/services/surfaceflinger/SurfaceFlinger.h
+index b9e14fb..96f4519 100644
+--- a/services/surfaceflinger/SurfaceFlinger.h
++++ b/services/surfaceflinger/SurfaceFlinger.h
+@@ -1557,6 +1557,12 @@ private:
+     bool mEinkFastActive = false;
+     bool mEinkFastReleaseScheduled = false;
+     uint64_t mEinkFastGeneration = 0;
++    void updateEinkSleep() REQUIRES(kMainThreadContext);
++    const prop_info* mEinkSleepProp = nullptr;
++    uint32_t mEinkSleepSerial = 0;
++    bool mEinkSleepActive = false;
++    bool mEinkSleepHold = false;
++    uint64_t mEinkSleepGeneration = 0;
+     std::atomic_bool mDebugDisableHWC = false;
+     std::atomic_bool mDebugDisableTransformHint = false;
+     std::atomic<nsecs_t> mDebugInTransaction = 0;
+-- 
+2.43.0
+

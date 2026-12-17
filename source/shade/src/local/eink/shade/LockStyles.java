@@ -2,6 +2,7 @@ package local.eink.shade;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.UserManager;
 import android.database.Cursor;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -39,7 +40,35 @@ final class LockStyles {
             "Keeps whatever was on screen when you locked the phone.",
             "A plain white page."};
 
-    static SharedPreferences prefs(Context c) { return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
+    static boolean isUserUnlocked(Context c) {
+        UserManager um = c.getSystemService(UserManager.class);
+        return um == null || um.isUserUnlocked();
+    }
+
+    static Context dpCtx(Context c) { return c.createDeviceProtectedStorageContext(); }
+
+    static SharedPreferences prefs(Context c) {
+        Context dp = dpCtx(c);
+        SharedPreferences p = dp.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (isUserUnlocked(c) && !p.getBoolean("_migrated", false)) {
+            try { dp.moveSharedPreferencesFrom(c, PREFS); } catch (Exception ignored) {}
+            p = dp.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            p.edit().putBoolean("_migrated", true).apply();
+        }
+        return p;
+    }
+
+    private static File dpFile(Context c, String name) {
+        Context dp = dpCtx(c);
+        File out = new File(dp.getFilesDir(), name);
+        if (isUserUnlocked(c)) {
+            File old = new File(c.getFilesDir(), name);
+            if (!out.exists() && old.exists()) try {
+                java.nio.file.Files.copy(old.toPath(), out.toPath());
+            } catch (Exception ignored) {}
+        }
+        return out;
+    }
 
     static String style(Context c) {
         SharedPreferences p = prefs(c);
@@ -66,14 +95,14 @@ final class LockStyles {
     static boolean todoHabits(Context c) { return prefs(c).getBoolean("lock_todo_habits", true); }
 
     static File pictureFile(Context c) {
-        File own = new File(c.getFilesDir(), "lockscreen.png");
+        File own = dpFile(c, "lockscreen.png");
         return own.canRead() ? own : new File(LockScreen.USER_PICTURE);
     }
-    static File currentFile(Context c) { return new File(c.getFilesDir(), "current.png"); }
+    static File currentFile(Context c) { return dpFile(c, "current.png"); }
 
     // ---------------------------------------------------------------- pinned screenshot (overrides the style until unpinned)
 
-    static File pinnedFile(Context c) { return new File(c.getFilesDir(), "pinned.png"); }
+    static File pinnedFile(Context c) { return dpFile(c, "pinned.png"); }
     static boolean pinned(Context c) { return prefs(c).getBoolean("lock_pinned", false) && pinnedFile(c).canRead(); }
     static void unpin(Context c) { prefs(c).edit().putBoolean("lock_pinned", false).apply(); pinnedFile(c).delete(); }
 

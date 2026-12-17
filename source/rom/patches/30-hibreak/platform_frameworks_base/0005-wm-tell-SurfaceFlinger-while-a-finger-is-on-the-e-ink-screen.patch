@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: hibreak <hibreak@localhost>
+Date: Thu, 17 Dec 2026 00:00:00 +0000
+Subject: [PATCH] wm: tell SurfaceFlinger while a finger is on the e-ink screen
+
+
+diff --git a/services/core/java/com/android/server/wm/DisplayPolicy.java b/services/core/java/com/android/server/wm/DisplayPolicy.java
+index 2cf9c0bf0..6d189136f 100644
+--- a/services/core/java/com/android/server/wm/DisplayPolicy.java
++++ b/services/core/java/com/android/server/wm/DisplayPolicy.java
+@@ -184,6 +184,24 @@ import java.util.function.Consumer;
+  * The policy that provides the basic behaviors and states of a display to show UI.
+  */
+ public class DisplayPolicy {
++    private static final boolean EINK_TOUCH_ENABLED =
++            SystemProperties.getBoolean("ro.bigme.force_client_composition", false);
++    private static final String EINK_TOUCH_PROPERTY = "vendor.xrz.hibreak_touch";
++    private boolean mEinkTouchDown;
++
++    private void setEinkTouch(boolean down) {
++        if (!EINK_TOUCH_ENABLED
++                || mDisplayContent.getDisplayId() != android.view.Display.DEFAULT_DISPLAY
++                || mEinkTouchDown == down) {
++            return;
++        }
++        mEinkTouchDown = down;
++        try {
++            SystemProperties.set(EINK_TOUCH_PROPERTY, down ? "1" : "0");
++        } catch (RuntimeException e) {
++            Slog.w(TAG, "Could not set " + EINK_TOUCH_PROPERTY, e);
++        }
++    }
+     private static final String TAG = TAG_WITH_CLASS_NAME ? "DisplayPolicy" : TAG_WM;
+ 
+     // The panic gesture may become active only after the keyguard is dismissed and the immersive
+@@ -627,6 +645,7 @@ public class DisplayPolicy {
+ 
+                 @Override
+                 public void onDown() {
++                    setEinkTouch(true);
+                     final WindowOrientationListener listener = getOrientationListener();
+                     if (listener != null) {
+                         listener.onTouchStart();
+@@ -657,6 +676,7 @@ public class DisplayPolicy {
+ 
+                 @Override
+                 public void onUpOrCancel() {
++                    setEinkTouch(false);
+                     final WindowOrientationListener listener = getOrientationListener();
+                     if (listener != null) {
+                         listener.onTouchEnd();
+
+--
+2.43.0

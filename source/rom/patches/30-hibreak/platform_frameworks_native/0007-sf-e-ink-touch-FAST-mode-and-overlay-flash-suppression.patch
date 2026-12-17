@@ -1,0 +1,126 @@
+From fb4d69299fa21bb730cb3e78cc578be3ecb24ec8 Mon Sep 17 00:00:00 2001
+From: HiBreak Pro A17 <hibreak-pro-a17@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 04:38:50 +0100
+Subject: [PATCH] sf: e-ink touch FAST mode and overlay flash suppression
+
+When ro.bigme.force_client_composition is enabled, watch vendor.xrz.hibreak_touch via cached prop_info/serial and keep vendor.xrz.global_refresh_mode in fast mode (179) while touching or displaying status/shade/volume overlays, releasing to -1 via a 100 ms delayed callback. Also debounce one-shot GC16 clear requests (transaction 1113) by 400 ms.
+---
+ services/surfaceflinger/SurfaceFlinger.cpp | 57 ++++++++++++++++++++++
+ services/surfaceflinger/SurfaceFlinger.h   |  9 ++++
+ 2 files changed, 66 insertions(+)
+
+diff --git a/services/surfaceflinger/SurfaceFlinger.cpp b/services/surfaceflinger/SurfaceFlinger.cpp
+index 08ccf0e..cb505e1 100644
+--- a/services/surfaceflinger/SurfaceFlinger.cpp
++++ b/services/surfaceflinger/SurfaceFlinger.cpp
+@@ -3424,8 +3424,20 @@ CompositeResultsPerDisplay SurfaceFlinger::composite(
+             : addLayerSnapshotsToCompositionArgs(refreshArgs, kCursorOnly);
+     prepareLayersForComposition(refreshArgs, kCursorOnly, layers);
+ 
++    bool einkOverlayVisible = false;
+     for (auto& [layer, layerFE] : layers) {
+         validateForReadback(layerFE);
++        const auto& snapshot = layerFE->mSnapshot;
++        if (snapshot && snapshot->isVisible) {
++            const auto& name = snapshot->name;
++            einkOverlayVisible |= name.find("StatusBar#") != std::string::npos ||
++                    name.find("NotificationShade#") != std::string::npos ||
++                    name.find("EinkShadePanel#") != std::string::npos ||
++                    name.find("EinkVolume#") != std::string::npos;
++        }
++    }
++    if (base::GetBoolProperty("ro.bigme.force_client_composition", false)) {
++        updateEinkTouch(einkOverlayVisible);
+     }
+     setupOutputsForReadback(refreshArgs.outputs);
+ 
+@@ -10015,14 +10027,59 @@ void SurfaceFlinger::sfdo_forceClientComposition(bool enabled) {
+     scheduleRepaint();
+ }
+ 
++void SurfaceFlinger::updateEinkTouch(bool overlayVisible) {
++    if (!mEinkTouchProp) {
++        mEinkTouchProp = __system_property_find("vendor.xrz.hibreak_touch");
++        if (mEinkTouchProp) {
++            char value[PROP_VALUE_MAX] = {};
++            __system_property_read(mEinkTouchProp, nullptr, value);
++            mEinkTouchSerial = __system_property_serial(mEinkTouchProp);
++            mEinkTouchDown = value[0] == '1';
++        }
++    } else {
++        const uint32_t serial = __system_property_serial(mEinkTouchProp);
++        if (serial != mEinkTouchSerial) {
++            char value[PROP_VALUE_MAX] = {};
++            __system_property_read(mEinkTouchProp, nullptr, value);
++            mEinkTouchSerial = serial;
++            mEinkTouchDown = value[0] == '1';
++        }
++    }
++    const bool wantFast = mEinkTouchDown || overlayVisible;
++    if (wantFast) {
++        ++mEinkFastGeneration;
++        if (!mEinkFastActive) {
++            base::SetProperty("vendor.xrz.global_refresh_mode", "179");
++            mEinkFastActive = true;
++        }
++    } else if (mEinkFastActive && !mEinkFastReleaseScheduled) {
++        mEinkFastReleaseScheduled = true;
++        const uint64_t generation = ++mEinkFastGeneration;
++        static_cast<void>(mScheduler->scheduleDelayed(
++                [this, generation]() FTL_FAKE_GUARD(kMainThreadContext) {
++                    mEinkFastReleaseScheduled = false;
++                    if (mEinkFastActive && generation == mEinkFastGeneration && !mEinkTouchDown) {
++                        base::SetProperty("vendor.xrz.global_refresh_mode", "-1");
++                        mEinkFastActive = false;
++                    }
++                },
++                ms2ns(100)));
++    }
++}
++
+ // Arm one full-panel XRZ clear for the next client-composed frame. The vendor
+ // composer consumes this mailbox on commit and resets it to -1 when successful.
+ void SurfaceFlinger::forceEinkClear(int32_t mode) {
++    const nsecs_t now = systemTime();
++    if (mEinkClearLast != 0 && now - mEinkClearLast < ms2ns(400)) {
++        return;
++    }
+     if (!base::SetProperty("vendor.xrz.force_global_refresh_mode", std::to_string(mode))) {
+         ALOGW("EinkClear: cannot arm mode %d", mode);
+         return;
+     }
+     mEinkClearPending = true;
++    mEinkClearLast = now;
+     const uint64_t generation = ++mEinkClearGeneration;
+     ALOGI("EinkClear: armed mode %d", mode);
+     const auto display = FTL_FAKE_GUARD(mStateLock, getFrontInternalDisplayLocked());
+diff --git a/services/surfaceflinger/SurfaceFlinger.h b/services/surfaceflinger/SurfaceFlinger.h
+index 141ed46..b9e14fb 100644
+--- a/services/surfaceflinger/SurfaceFlinger.h
++++ b/services/surfaceflinger/SurfaceFlinger.h
+@@ -15,6 +15,7 @@
+ 
+ #pragma once
+ 
++#include <sys/system_properties.h>
+ #include <sys/types.h>
+ 
+ /*
+@@ -1548,6 +1549,14 @@ private:
+     void releaseEinkClear(const char* why) REQUIRES(kMainThreadContext);
+     bool mEinkClearPending = false;
+     uint64_t mEinkClearGeneration = 0;
++    nsecs_t mEinkClearLast = 0;
++    void updateEinkTouch(bool overlayVisible) REQUIRES(kMainThreadContext);
++    const prop_info* mEinkTouchProp = nullptr;
++    uint32_t mEinkTouchSerial = 0;
++    bool mEinkTouchDown = false;
++    bool mEinkFastActive = false;
++    bool mEinkFastReleaseScheduled = false;
++    uint64_t mEinkFastGeneration = 0;
+     std::atomic_bool mDebugDisableHWC = false;
+     std::atomic_bool mDebugDisableTransformHint = false;
+     std::atomic<nsecs_t> mDebugInTransaction = 0;
+-- 
+2.43.0
+

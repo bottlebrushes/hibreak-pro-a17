@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HiBreak Pro A17 <hibreak-pro-a17@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 00:00:00 +0000
+Subject: [PATCH] sepolicy: allow system_server to write XRZ touch and sleep
+ signals
+
+WindowManager (DisplayPolicy) and PowerManager (Notifier) run in
+system_server and write vendor.xrz.hibreak_touch and
+vendor.xrz.hibreak_sleep for SurfaceFlinger's e-ink fast-mode and
+sleep/wake hold paths.
+---
+ prebuilts/api/202504/private/bigme_xrz.te | 1 +
+ prebuilts/api/202604/private/bigme_xrz.te | 1 +
+ private/bigme_xrz.te                      | 1 +
+ 3 files changed, 3 insertions(+)
+
+diff --git a/prebuilts/api/202504/private/bigme_xrz.te b/prebuilts/api/202504/private/bigme_xrz.te
+index fde35f8..3fb340a 100644
+--- a/prebuilts/api/202504/private/bigme_xrz.te
++++ b/prebuilts/api/202504/private/bigme_xrz.te
+@@ -2,3 +2,4 @@ allow hal_graphics_composer_server xrz_system_file:file r_file_perms;
+ get_prop(hal_graphics_composer_server, vendor_xrz_prop)
+ set_prop(hal_graphics_composer_server, vendor_xrz_prop)
+ set_prop(surfaceflinger, vendor_xrz_prop)
++set_prop(system_server, vendor_xrz_prop)
+diff --git a/prebuilts/api/202604/private/bigme_xrz.te b/prebuilts/api/202604/private/bigme_xrz.te
+index fde35f8..3fb340a 100644
+--- a/prebuilts/api/202604/private/bigme_xrz.te
++++ b/prebuilts/api/202604/private/bigme_xrz.te
+@@ -2,3 +2,4 @@ allow hal_graphics_composer_server xrz_system_file:file r_file_perms;
+ get_prop(hal_graphics_composer_server, vendor_xrz_prop)
+ set_prop(hal_graphics_composer_server, vendor_xrz_prop)
+ set_prop(surfaceflinger, vendor_xrz_prop)
++set_prop(system_server, vendor_xrz_prop)
+diff --git a/private/bigme_xrz.te b/private/bigme_xrz.te
+index bc013d6..0f6f83c 100644
+--- a/private/bigme_xrz.te
++++ b/private/bigme_xrz.te
+@@ -4,3 +4,4 @@ set_prop(hal_graphics_composer_server, vendor_xrz_prop)
+ 
+ # Apply per-app display profiles on the composition thread.
+ set_prop(surfaceflinger, vendor_xrz_prop)
++set_prop(system_server, vendor_xrz_prop)
+-- 
+2.43.0

@@ -1,0 +1,79 @@
+From: HiBreak Pro A17 <hibreak-pro-a17@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 00:00:00 +0000
+Subject: [PATCH 8/8] daemon: enable FocalTech hardware tap-to-wake on boot and expose ttw command
+
+The HiBreak Pro B651's FocalTech FT8722 touchscreen exposes hardware
+double-tap-to-wake via:
+  /sys/devices/platform/11e00000.i2c0/i2c-0/0-0008/fts_gesture_mode
+
+Writing 1 while the screen is awake lets fts_ts stay in low-power
+gesture-IRQ suspend (Reg 0xD0=1) and wake the device cleanly on
+double-tap without waking the CPU or touching the frontlight.
+a9_eink_server starts on sys.boot_completed=1 (screen awake) under
+phhsu_exec, avoiding Android's init neverallow on generic sysfs writes.
+
+Also expose `ttw0`/`ttw1` and `get_ttw` on the authenticated socket so
+settings UIs can toggle tap-to-wake without shell execution.
+---
+ controller/a9_eink_daemon/eink_daemon.c | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/controller/a9_eink_daemon/eink_daemon.c b/controller/a9_eink_daemon/eink_daemon.c
+index c453c40..a1b2c3d 100644
+--- a/controller/a9_eink_daemon/eink_daemon.c
++++ b/controller/a9_eink_daemon/eink_daemon.c
+@@ -22,6 +22,7 @@
+ 
+ #define LIGHT_BASE "/sys/devices/platform/11d01000.i2c7/i2c-7/7-0036/lm3630a_"
+ #define EINK_BASE "/sys/kernel/debug/eink_debug/"
++#define TOUCH_GESTURE "/sys/devices/platform/11e00000.i2c0/i2c-0/0-0008/fts_gesture_mode"
+ #define MAX_LINE 64
+ struct operation { const char *path; int value; };
+ struct frame { char line[MAX_LINE]; size_t used; };
+@@ -68,6 +69,7 @@ static int decode(const char *text, struct operation *op) {
+          * brightness is divided by five and bounded to +20 in its pixel loop. */
+         {"im_co", EINK_BASE "contrast", 99},
+         {"im_br", EINK_BASE "brightness", 100},
++        {"ttw", TOUCH_GESTURE, 1},
+     };
+     for (size_t i = 0; i < sizeof(fields)/sizeof(fields[0]); ++i) {
+         size_t n = strlen(fields[i].prefix);
+@@ -102,7 +104,7 @@ static int self_test(void) {
+     struct operation op;
+     const char *bad[] = {"", "br_co255", "br_co-1", "br_co9999", "br_co1x",
+                         "br_co1;id", "br_co 1", "br_co", "an_fl2", "au_br10",
+-                        "r", "cm", "sco1", "stw0", "stb0", "theme0 ffffff", "im_co100", "im_br101", "im_br-1"};
++                        "r", "cm", "sco1", "stw0", "stb0", "theme0 ffffff", "im_co100", "im_br101", "im_br-1", "ttw2", "ttw-1", "ttw"};
+     for (size_t i=0;i<sizeof(bad)/sizeof(bad[0]);++i)
+         if (decode(bad[i], &op) == 0) return 1;
+     if (decode("br_co254",&op) || op.value != 254) return 1;
+@@ -112,6 +114,8 @@ static int self_test(void) {
+     if (decode("an_fl1",&op) || op.value != 1) return 1;
+     if (decode("im_co99",&op) || op.value != 99) return 1;
+     if (decode("im_br100",&op) || op.value != 100) return 1;
++    if (decode("ttw0",&op) || op.value != 0 || strcmp(op.path,TOUCH_GESTURE)) return 1;
++    if (decode("ttw1",&op) || op.value != 1 || strcmp(op.path,TOUCH_GESTURE)) return 1;
+     const char *bad_props[]={"rr_fps61","rr_fps1","rr_fps-1","hw_m181","hw_m184","cl_fr51","cl_en2","vendor.xrz.fps_limit20","hw_m183;id"};
+     for(size_t i=0;i<sizeof(bad_props)/sizeof(bad_props[0]);i++)
+         if(property_command(bad_props[i],&op)==0) return 1;
+@@ -183,6 +187,7 @@ static const char *query_path(const char *command) {
+         {"get_flicker", EINK_BASE "anti_flicker"},
+         {"get_brightness", EINK_BASE "brightness"}, {"get_contrast", EINK_BASE "contrast"},
+         {"get_manual_refresh", EINK_BASE "manual_refresh"},
++        {"get_ttw", TOUCH_GESTURE},
+     };
+     for(size_t i=0;i<sizeof(fields)/sizeof(fields[0]);i++)
+         if(strcmp(command,fields[i].name)==0) return fields[i].path;
+@@ -295,6 +300,10 @@ static int serve(void) {
+     int pending_refresh;
+     if(refresh_read(&pending_refresh)==0 && pending_refresh==4)
+         fputs(refresh_clear(&refresh_callbacks,"Cleared stale refresh request on daemon restart\n"),stderr);
++    /* Enable FocalTech hardware tap-to-wake on boot (screen is awake at sys.boot_completed=1).
++     * Best-effort: ignored on hardware without the fts_gesture_mode sysfs node. */
++    const struct operation ttw_boot = {TOUCH_GESTURE, 1};
++    (void)apply(&ttw_boot);
+     signal(SIGPIPE,SIG_IGN);
+     for(;;) {
+         int client=accept4(server,NULL,NULL,SOCK_CLOEXEC);
+-- 
+2.43.0

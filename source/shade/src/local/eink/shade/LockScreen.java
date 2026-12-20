@@ -1413,7 +1413,7 @@ final class LockScreen {
                 .putExtra("mode", mode).putExtra("neutral", mode >= 0));
     }
     private int lastEinkMode = -2;
-    static final int MODE_QUALITY = 0, MODE_FAST = 3;
+    static final int MODE_QUALITY = 0, MODE_FAST = 4;
 
     /** Best greys for pictures; fast while an app's notifications are open or the PIN pad is up. */
     private void updateEinkMode() {

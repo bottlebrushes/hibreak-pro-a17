@@ -1,0 +1,125 @@
+From 73e96bcafdac63027f3081993895eb23101c4370 Mon Sep 17 00:00:00 2001
+From: HiBreak Pro A17 <hibreak-pro-a17@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 22:47:30 +0100
+Subject: [PATCH] controller: make Hyper (mode 4) the default refresh mode
+ everywhere
+
+- Set root_preferences.xml default display mode (refresh_setting) and
+  keyboard display mode (fast_keyboard_mode) to 4 (Hyper).
+- Update RefreshMode.fromInt, defaultRefreshMode, and keyboard mode
+  fallbacks in RefreshModeManager to Hyper.
+- Update seeded per-app defaults in A9AccessibilityService to Hyper,
+  remove the old Hyper->Extreme keyboard downgrade, and add a one-time
+  hibreak_hyper_default_v1 upgrade migration so existing installs switch
+  all defaults and previously seeded per-app entries to Hyper while
+  preserving any later per-app overrides.
+---
+ .../res/xml/root_preferences.xml              |  4 ++--
+ .../A9AccessibilityService.kt                 | 19 ++++++++++++-------
+ .../ha9_comp_service/RefreshModeManager.kt    | 10 +++++-----
+ 3 files changed, 19 insertions(+), 14 deletions(-)
+
+diff --git a/controller/a9_accessibility_service/res/xml/root_preferences.xml b/controller/a9_accessibility_service/res/xml/root_preferences.xml
+index e66a01d..db2c496 100644
+--- a/controller/a9_accessibility_service/res/xml/root_preferences.xml
++++ b/controller/a9_accessibility_service/res/xml/root_preferences.xml
+@@ -3,7 +3,7 @@
+ <PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto" xmlns:android="http://schemas.android.com/apk/res/android">
+     <PreferenceCategory app:title="Display">
+         <Preference app:key="open_display_controls" app:title="Display controls" app:summary="Refresh mode, image adjustments, and frontlights" />
+-        <ListPreference app:key="refresh_setting" app:title="Default display mode" app:useSimpleSummaryProvider="true" app:entries="@array/refresh_options" app:entryValues="@array/refresh_values" app:defaultValue="1" app:dialogTitle="Default display mode" />
++        <ListPreference app:key="refresh_setting" app:title="Default display mode" app:useSimpleSummaryProvider="true" app:entries="@array/refresh_options" app:entryValues="@array/refresh_values" app:defaultValue="4" app:dialogTitle="Default display mode" />
+         <SeekBarPreference app:key="default_image_contrast" app:title="Default image contrast" app:summary="Applies to apps using the default. 0 is unchanged. Higher values can hide grey detail." app:defaultValue="0" app:min="0" android:max="99" app:showSeekBarValue="true" />
+         <SeekBarPreference app:key="default_grey_darkness" app:title="Default grey darkness" app:summary="Makes greys darker while white stays white (helps light-grey keyboard symbols). 0 is unchanged." app:defaultValue="0" app:min="0" android:max="99" app:showSeekBarValue="true" />
+         <ListPreference app:key="render_rate" app:title="Android frame rate" app:entries="@array/render_rate_entries" app:entryValues="@array/render_rate_values" app:defaultValue="0" app:dialogTitle="Frame rate after restart" />
+@@ -12,7 +12,7 @@
+ 
+     <PreferenceCategory app:title="Keyboard">
+         <SwitchPreferenceCompat app:key="fast_keyboard_refresh" app:title="Fast keyboard" app:summary="Use a fast display mode while the keyboard is visible. Restore the app's display mode when it closes." app:defaultValue="true" />
+-        <ListPreference app:key="fast_keyboard_mode" app:title="Keyboard display mode" app:useSimpleSummaryProvider="true" app:entries="@array/fast_keyboard_mode_entries" app:entryValues="@array/fast_keyboard_mode_values" app:defaultValue="3" app:dependency="fast_keyboard_refresh" app:dialogTitle="Keyboard display mode" />
++        <ListPreference app:key="fast_keyboard_mode" app:title="Keyboard display mode" app:useSimpleSummaryProvider="true" app:entries="@array/fast_keyboard_mode_entries" app:entryValues="@array/fast_keyboard_mode_values" app:defaultValue="4" app:dependency="fast_keyboard_refresh" app:dialogTitle="Keyboard display mode" />
+         <SwitchPreferenceCompat app:key="clean_after_keyboard" app:title="Clean when the keyboard closes" app:summary="One quick flash when the keyboard goes away, so its keys do not stay behind as a grid of lines." app:defaultValue="true" />
+     </PreferenceCategory>
+ 
+diff --git a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/A9AccessibilityService.kt b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/A9AccessibilityService.kt
+index 2c24118..6b63f19 100644
+--- a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/A9AccessibilityService.kt
++++ b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/A9AccessibilityService.kt
+@@ -216,7 +216,7 @@ class A9AccessibilityService : AccessibilityService(),
+         if (!sharedPreferences.getBoolean("hibreak_tuned_defaults_v1", false)) {
+             val edit = sharedPreferences.edit()
+             fun fill(key: String, put: () -> Unit) { if (!sharedPreferences.contains(key)) put() }
+-            fill("package:com.android.settings") { edit.putInt("package:com.android.settings", RefreshMode.BALANCED.mode) }
++            fill("package:com.android.settings") { edit.putInt("package:com.android.settings", RefreshMode.HYPER.mode) }
+             fill(ImageToneManager.DEFAULT_DARKNESS) { edit.putInt(ImageToneManager.DEFAULT_DARKNESS, 41) }
+             fill("anti_shake_enabled") { edit.putBoolean("anti_shake_enabled", false) }
+             fill("single_press_eink_action_screen_off") { edit.putString("single_press_eink_action_screen_off", "clear") }
+@@ -235,7 +235,7 @@ class A9AccessibilityService : AccessibilityService(),
+                 .putString("double_press_eink_action", "open_menu")
+             for (pkg in listOf("local.eink.shade", "com.google.android.setupwizard", "com.google.android.pixel.setupwizard",
+                     "com.android.provision", "com.google.android.gms", "com.android.managedprovisioning"))
+-                if (!sharedPreferences.contains("package:$pkg")) edit.putInt("package:$pkg", RefreshMode.SPEED.mode)
++                if (!sharedPreferences.contains("package:$pkg")) edit.putInt("package:$pkg", RefreshMode.HYPER.mode)
+             edit.putBoolean("hibreak_a15_parity_v1", true).apply()
+         }
+         // Camera, Oct 25 2026: with the keyboard up, Extreme typed as fast as Hyper (median echo
+@@ -264,11 +264,16 @@ class A9AccessibilityService : AccessibilityService(),
+             } catch (e: Exception) { Log.w("HiBreakDefaults", "auto-rotate default not applied", e) }
+             sharedPreferences.edit().putBoolean("hibreak_no_autorotate_v1", true).apply()
+         }
+-        if (!sharedPreferences.getBoolean("hibreak_kb_extreme_v1", false)) {
+-            val edit = sharedPreferences.edit().putBoolean("hibreak_kb_extreme_v1", true)
+-            if (sharedPreferences.getString(RefreshModeManager.FAST_KEYBOARD_MODE, "3") == "4")
+-                edit.putString(RefreshModeManager.FAST_KEYBOARD_MODE, "3")
+-            edit.apply()
++        // Hyper (mode 4) as default everywhere: global default, keyboard mode, and existing
++        // per-app entries on upgrade. Applied once so later explicit per-app choices are preserved.
++        if (!sharedPreferences.getBoolean("hibreak_hyper_default_v1", false)) {
++            val edit = sharedPreferences.edit()
++                .putString("refresh_setting", RefreshMode.HYPER.mode.toString())
++                .putString(RefreshModeManager.FAST_KEYBOARD_MODE, RefreshMode.HYPER.mode.toString())
++            for (key in sharedPreferences.all.keys) {
++                if (key.startsWith("package:")) edit.putInt(key, RefreshMode.HYPER.mode)
++            }
++            edit.putBoolean("hibreak_hyper_default_v1", true).apply()
+         }
+         sharedPreferences.registerOnSharedPreferenceChangeListener(this)
+         refreshModeManager = RefreshModeManager(
+diff --git a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/RefreshModeManager.kt b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/RefreshModeManager.kt
+index 458e5df..a4a3691 100644
+--- a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/RefreshModeManager.kt
++++ b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/RefreshModeManager.kt
+@@ -12,7 +12,7 @@ enum class RefreshMode(val command: String, val mode: Int) {
+     HYPER(Commands.SPEED_HYPER, 4);
+ 
+     companion object {
+-        fun fromInt(value: Int) = entries.firstOrNull { it.mode == value } ?: BALANCED
++        fun fromInt(value: Int) = entries.firstOrNull { it.mode == value } ?: HYPER
+     }
+ }
+ 
+@@ -33,9 +33,9 @@ class RefreshModeManager(
+     init { applyMode() }
+     private var currentClassifier = ""
+ 
+-    // Extreme by default for every app (owner, Nov 6 2026); per-app choices and the setting still override it.
+-    private fun defaultRefreshMode() = sharedPreferences.getString("refresh_setting", "1")
+-        ?.toIntOrNull()?.takeIf { it in 0..4 } ?: RefreshMode.SPEED.mode
++    // Hyper by default for every app; per-app choices and the setting still override it.
++    private fun defaultRefreshMode() = sharedPreferences.getString("refresh_setting", "4")
++        ?.toIntOrNull()?.takeIf { it in 0..4 } ?: RefreshMode.HYPER.mode
+     fun onAppChange(packageName: String) = packageName.run {
+         if (this != currentClassifier) {
+             currentClassifier = this
+@@ -82,7 +82,7 @@ class RefreshModeManager(
+ 
+     fun updateEffectiveMode() {
+         val next = if (keyboardVisible && sharedPreferences.getBoolean(FAST_KEYBOARD, true))
+-            RefreshMode.fromInt(sharedPreferences.getString(FAST_KEYBOARD_MODE, "3")?.toIntOrNull() ?: 3)
++            RefreshMode.fromInt(sharedPreferences.getString(FAST_KEYBOARD_MODE, "4")?.toIntOrNull() ?: 4)
+         else overrideMode ?: foregroundMode
+         if (next != currentMode) { currentMode = next; applyMode() }
+     }
+-- 
+2.43.0
+

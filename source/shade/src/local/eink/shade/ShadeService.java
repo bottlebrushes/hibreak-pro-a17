@@ -81,6 +81,40 @@ public class ShadeService extends AccessibilityService implements NotifService.L
 
     // ---------------------------------------------------------------- lifecycle
 
+    static final String ACTION_SHADE_MODE_CHANGED = "local.eink.shade.SHADE_MODE_CHANGED";
+    static final String PREF_CUSTOM_SHADE = "use_custom_shade";
+
+    static boolean hasStockEinkShade() {
+        try {
+            Class<?> sp = Class.forName("android.os.SystemProperties");
+            String v = (String) sp.getMethod("get", String.class, String.class)
+                    .invoke(null, "ro.hibreak.eink_stock_shade", "0");
+            return "1".equals(v);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    static boolean useCustomShade(Context c) {
+        return LockStyles.prefs(c).getBoolean(PREF_CUSTOM_SHADE, !hasStockEinkShade());
+    }
+
+    private void applyShadeMode() {
+        boolean custom = useCustomShade(this);
+        try { PlatformControls.setStatusBarDisabled(this, custom); }
+        catch (SecurityException e) { android.util.Log.w("EinkShade", "status bar disable", e); }
+        if (custom) {
+            if (trigger == null) addTrigger();
+        } else {
+            closePanel(false);
+            hideBanner();
+            if (trigger != null) {
+                try { wm.removeView(trigger); } catch (Exception ignored) {}
+                trigger = null;
+            }
+        }
+    }
+
     static ShadeService instance;
 
     /** For the settings page: a full-size picture of a lock-screen style (null if the service isn't running). */
@@ -100,9 +134,8 @@ public class ShadeService extends AccessibilityService implements NotifService.L
             try { PlatformControls.ensureNotificationAccess(this); }
             catch (SecurityException e) { android.util.Log.w("EinkShade", "notification access", e); }
         }
-        PlatformControls.setStatusBarDisabled(this, true);
         setupTorch();
-        addTrigger();
+        applyShadeMode();
         lock = new LockScreen(this, wm, (sbn, open, grouped) -> card(sbn, open || lockExpanded.contains(sbn.getKey()), grouped ? CARD_LOCK_GROUP : CARD_LOCK));
         volume = new VolumePanel(this, wm, () -> einkClean(80));
         // service (re)started while the phone is already locked: cover the stock keyguard right away
@@ -161,6 +194,9 @@ public class ShadeService extends AccessibilityService implements NotifService.L
                         i.getBooleanExtra("lockout", false));
             }
         }, new IntentFilter("local.eink.shade.FINGERPRINT_FEEDBACK"), Context.RECEIVER_EXPORTED);
+        registerReceiver(new BroadcastReceiver() {
+            @Override public void onReceive(Context c, Intent i) { applyShadeMode(); }
+        }, new IntentFilter(ACTION_SHADE_MODE_CHANGED), Context.RECEIVER_EXPORTED);
     }
 
     @Override public boolean onUnbind(Intent intent) {
@@ -1163,6 +1199,10 @@ public class ShadeService extends AccessibilityService implements NotifService.L
     }
 
     @Override public void onNewNotification(StatusBarNotification sbn) {
+        if (!useCustomShade(this)) {
+            if (lock != null && lock.isShowing()) lock.refreshNotifications();
+            return;
+        }
         if (panel != null) return;
         if (lock != null && lock.isShowing()) { lock.refreshNotifications(); return; }
         showBanner(sbn);

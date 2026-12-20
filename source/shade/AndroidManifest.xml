@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="local.eink.shade" android:versionCode="11" android:versionName="1.10">
+    package="local.eink.shade" android:versionCode="12" android:versionName="1.11">
   <uses-sdk android:minSdkVersion="35" android:targetSdkVersion="35" />
   <uses-permission android:name="android.permission.WRITE_SETTINGS" />
   <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
@@ -49,12 +49,25 @@
         android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
       <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
     </service>
+    <service android:name=".EinkRefreshTileService" android:exported="true"
+        android:label="E-ink refresh" android:icon="@drawable/i_refresh"
+        android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+      <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+    </service>
+    <service android:name=".FrontlightTileService" android:exported="true"
+        android:label="Front light" android:icon="@drawable/i_frontlight"
+        android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+      <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+    </service>
     <receiver android:name=".WallpaperReceiver" android:exported="true" />
     <provider android:name=".LockPageProvider" android:directBootAware="true" android:authorities="local.eink.shade.lockpage" android:exported="true"
         android:readPermission="local.eink.shade.permission.LOCK_PAGE" />
     <activity android:name=".ReplyActivity" android:exported="false" android:taskAffinity="local.eink.shade.reply"
         android:excludeFromRecents="true" android:noHistory="true"
         android:windowSoftInputMode="stateAlwaysVisible|adjustResize"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+    <activity android:name=".FrontlightActivity" android:exported="false" android:taskAffinity="local.eink.shade.frontlight"
+        android:excludeFromRecents="true" android:noHistory="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar" />
     <activity android:name=".ShadeSettingsActivity" android:exported="true" android:taskAffinity="local.eink.shade.settings" android:label="Notification shade"
         android:icon="@drawable/i_manage" android:theme="@android:style/Theme.Material.Light.NoActionBar">

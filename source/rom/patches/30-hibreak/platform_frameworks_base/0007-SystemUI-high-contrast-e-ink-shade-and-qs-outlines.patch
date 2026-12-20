@@ -1,0 +1,731 @@
+From 8c354d51b72033a7d15a8f07f1518023f78aa4ba Mon Sep 17 00:00:00 2001
+From: HiBreak Pro A17 <hibreak-pro-a17@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 19:38:37 +0100
+Subject: [PATCH] SystemUI: high-contrast e-ink shade, QS outlines, and crisp
+ notification cards
+
+In light mode (with cross-window blur disabled via ro.surface_flinger.supports_background_blur=0):
+- Force pure white (#FFFFFFFF) shade panel, scrim, and fallback card surfaces.
+- Style Expressive QS tiles with pure white pills, crisp 1.5dp black outlines,
+  solid black active icon squircles / icon-only tiles, and legible dark-grey
+  unavailable states (#555555 icon + #666666 outline).
+- Style QS brightness & volume sliders with black active tracks, white inactive
+  tracks outlined in 1.5dp black, and outlined white/solid-black auto/ringer toggles.
+- Outline QS footer pills (active apps, settings, user switcher) in 1.5dp black
+  on white with a solid black power button.
+- Give light-theme notification cards (NotificationBackgroundView +
+  ActivatableNotificationView) and footer buttons (FooterView) pure white fills
+  with crisp 1.5dp black borders.
+---
+ .../qs/footer/ui/compose/FooterActions.kt     |  40 +++-
+ packages/SystemUI/res/values/colors.xml       |   8 +-
+ .../brightness/ui/compose/BrightnessSlider.kt |  85 +++++++--
+ .../qs/panels/ui/compose/infinitegrid/Tile.kt | 179 +++++++++++++-----
+ .../android/systemui/shade/ui/ShadeColors.kt  |   5 +
+ .../footer/ui/view/FooterView.java            |  35 +++-
+ .../row/ActivatableNotificationView.java      |   6 +
+ .../row/NotificationBackgroundView.java       |  37 +++-
+ 8 files changed, 325 insertions(+), 70 deletions(-)
+
+diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/qs/footer/ui/compose/FooterActions.kt b/packages/SystemUI/compose/features/src/com/android/systemui/qs/footer/ui/compose/FooterActions.kt
+index d8248f41c..611fd1f4f 100644
+--- a/packages/SystemUI/compose/features/src/com/android/systemui/qs/footer/ui/compose/FooterActions.kt
++++ b/packages/SystemUI/compose/features/src/com/android/systemui/qs/footer/ui/compose/FooterActions.kt
+@@ -70,6 +70,7 @@ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.luminance
+ import androidx.compose.ui.graphics.asImageBitmap
+ import androidx.compose.ui.graphics.graphicsLayer
+ import androidx.compose.ui.layout.layout
+@@ -431,6 +432,7 @@ private fun IconButton(
+     val colors = buttonColorsForModel(model)
+     CircleExpandable(
+         color = colors.background,
++        borderStroke = colors.border,
+         onClick = model.onClick,
+         onLongClick = model.onLongClick,
+         modifier = modifier,
+@@ -671,6 +673,13 @@ private fun Modifier.animatedScaledHeight(scale: () -> Float): Modifier {
+ @Composable
+ @ReadOnlyComposable
+ private fun textButtonColors(): TextButtonColors {
++    if (MaterialTheme.colorScheme.surface.luminance() >= 0.5f) {
++        return TextButtonColors(
++            content = Color.Black,
++            background = Color.White,
++            border = BorderStroke(1.5.dp, Color.Black),
++        )
++    }
+     return if (notificationShadeBlur()) {
+         FooterActionsDefaults.blurTextButtonColors()
+     } else {
+@@ -681,6 +690,13 @@ private fun textButtonColors(): TextButtonColors {
+ @Composable
+ @ReadOnlyComposable
+ private fun numberButtonColors(): TextButtonColors {
++    if (MaterialTheme.colorScheme.surface.luminance() >= 0.5f) {
++        return TextButtonColors(
++            content = Color.Black,
++            background = Color.White,
++            border = BorderStroke(1.5.dp, Color.Black),
++        )
++    }
+     return if (notificationShadeBlur()) {
+         FooterActionsDefaults.blurTextButtonColors()
+     } else {
+@@ -691,6 +707,24 @@ private fun numberButtonColors(): TextButtonColors {
+ @Composable
+ @ReadOnlyComposable
+ private fun buttonColorsForModel(footerAction: FooterActionsButtonViewModel): ButtonColors {
++    if (MaterialTheme.colorScheme.surface.luminance() >= 0.5f) {
++        return when (footerAction) {
++            is FooterActionsButtonViewModel.PowerActionViewModel ->
++                ButtonColors(icon = Color.White, background = Color.Black, border = null)
++            is FooterActionsButtonViewModel.SettingsActionViewModel ->
++                ButtonColors(
++                    icon = Color.Black,
++                    background = Color.White,
++                    border = BorderStroke(1.5.dp, Color.Black),
++                )
++            is FooterActionsButtonViewModel.UserSwitcherViewModel ->
++                ButtonColors(
++                    icon = Color.Unspecified,
++                    background = Color.White,
++                    border = BorderStroke(1.5.dp, Color.Black),
++                )
++        }
++    }
+     return if (notificationShadeBlur()) {
+         when (footerAction) {
+             is FooterActionsButtonViewModel.PowerActionViewModel ->
+@@ -708,7 +742,11 @@ private fun buttonColorsForModel(footerAction: FooterActionsButtonViewModel): Bu
+     }
+ }
+ 
+-private data class ButtonColors(val icon: Color, val background: Color)
++private data class ButtonColors(
++    val icon: Color,
++    val background: Color,
++    val border: BorderStroke? = null,
++)
+ 
+ private data class TextButtonColors(
+     val content: Color,
+diff --git a/packages/SystemUI/res/values/colors.xml b/packages/SystemUI/res/values/colors.xml
+index 3a3c77594..7e6b40424 100644
+--- a/packages/SystemUI/res/values/colors.xml
++++ b/packages/SystemUI/res/values/colors.xml
+@@ -28,7 +28,7 @@
+     <color name="shade_header_text_color">#FF000000</color>
+     <!-- The main BG tint for shade header items -->
+     <color name="shade_header_text_color_bg">#FFFFFFFF</color>
+-    <color name="qs_tile_disabled_color">#9E9E9E</color> <!-- 38% black -->
++    <color name="qs_tile_disabled_color">#FF555555</color> <!-- high-contrast e-ink disabled -->
+     <color name="status_bar_icons_hover_color_light">#38FFFFFF</color> <!-- 22% white -->
+     <color name="status_bar_icons_hover_color_dark">#38000000</color> <!-- 22% black -->
+ 
+@@ -37,11 +37,11 @@
+ 
+     <!-- Base colors for notification shade/scrim, the alpha component is adjusted programmatically
+     to match the spec -->
+-    <color name="notification_scrim_base">@android:color/system_accent1_200</color>
++    <color name="notification_scrim_base">#FFFFFFFF</color>
+ 
+     <!-- Fallback colors for notification shade/scrim -->
+-    <color name="shade_panel_fallback">@android:color/system_surface_container_light</color>
+-    <color name="notification_scrim_fallback">@android:color/system_surface_container_high_light</color>
++    <color name="shade_panel_fallback">#FFFFFFFF</color>
++    <color name="notification_scrim_fallback">#FFFFFFFF</color>
+ 
+     <!-- The color of the background in the separated list of the Global Actions menu -->
+     <color name="global_actions_separated_background">#F5F5F5</color>
+diff --git a/packages/SystemUI/src/com/android/systemui/brightness/ui/compose/BrightnessSlider.kt b/packages/SystemUI/src/com/android/systemui/brightness/ui/compose/BrightnessSlider.kt
+index 15aabda9e..cea0f8e70 100644
+--- a/packages/SystemUI/src/com/android/systemui/brightness/ui/compose/BrightnessSlider.kt
++++ b/packages/SystemUI/src/com/android/systemui/brightness/ui/compose/BrightnessSlider.kt
+@@ -38,6 +38,7 @@ import androidx.compose.animation.core.animateDpAsState
+ import androidx.compose.animation.core.animateFloatAsState
+ import androidx.compose.animation.core.tween
+ import androidx.compose.foundation.background
++import androidx.compose.foundation.border
+ import androidx.compose.foundation.gestures.awaitEachGesture
+ import androidx.compose.foundation.gestures.awaitFirstDown
+ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+@@ -93,8 +94,10 @@ import androidx.compose.ui.geometry.Size
+ import androidx.compose.ui.graphics.Brush
+ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.graphics.ColorFilter
++import androidx.compose.ui.graphics.luminance
+ import androidx.compose.ui.graphics.asImageBitmap
+ import androidx.compose.ui.graphics.drawscope.DrawScope
++import androidx.compose.ui.graphics.drawscope.Stroke
+ import androidx.compose.ui.graphics.drawscope.clipPath
+ import androidx.compose.ui.graphics.drawscope.scale
+ import androidx.compose.ui.graphics.drawscope.translate
+@@ -211,7 +214,19 @@ fun BrightnessSlider(
+         } else {
+             null
+         }
+-    val baseColors = SystemUISliderColors.Defaults
++    val isLightTheme = MaterialTheme.colorScheme.surface.luminance() >= 0.5f
++    val baseColors =
++        if (isLightTheme) {
++            SystemUISliderColors.Defaults.copy(
++                thumbColor = Color.Black,
++                activeTrackColor = Color.Black,
++                activeTickColor = Color.White,
++                inactiveTrackColor = Color.White,
++                inactiveTickColor = Color.Black,
++            )
++        } else {
++            SystemUISliderColors.Defaults
++        }
+     val colors =
+         if (gradientColors != null) {
+             baseColors.copy(activeTrackColor = Color.Transparent)
+@@ -473,6 +488,21 @@ fun BrightnessSlider(
+                                         val activeTrackWidth = activeTrackEnd - activeTrackStart
+                                         val inactiveTrackWidth = inactiveTrackEnd - inactiveTrackStart
+ 
++                                        if (isLightTheme && inactiveTrackWidth > 6.dp.toPx()) {
++                                            val sw = 1.5.dp.toPx()
++                                            val left = if (isRtl) sw / 2f else inactiveTrackStart + sw / 2f
++                                            val width = (inactiveTrackWidth - sw).coerceAtLeast(0f)
++                                            if (width > 0f) {
++                                                drawRoundRect(
++                                                    color = Color.Black,
++                                                    topLeft = Offset(left, sw / 2f),
++                                                    size = Size(width, (size.height - sw).coerceAtLeast(0f)),
++                                                    cornerRadius = CornerRadius(trackCornerDp.toPx()),
++                                                    style = Stroke(width = sw),
++                                                )
++                                            }
++                                        }
++
+                                         if (
+                                             iconSize.toSize().width <
+                                                 inactiveTrackWidth - IconPadding.toPx() * 2
+@@ -564,7 +594,19 @@ private fun VolumeSlider(
+     val isGradientEnabled = rememberGradientEnabled(Settings.System.QS_BRIGHTNESS_SLIDER_GRADIENT)
+     val gradientColors: GradientColors? = rememberGradientColors().takeIf { isGradientEnabled }
+ 
+-    val baseColors = SystemUISliderColors.Defaults
++    val isLightTheme = MaterialTheme.colorScheme.surface.luminance() >= 0.5f
++    val baseColors =
++        if (isLightTheme) {
++            SystemUISliderColors.Defaults.copy(
++                thumbColor = Color.Black,
++                activeTrackColor = Color.Black,
++                activeTickColor = Color.White,
++                inactiveTrackColor = Color.White,
++                inactiveTickColor = Color.Black,
++            )
++        } else {
++            SystemUISliderColors.Defaults
++        }
+     val colors =
+         if (gradientColors != null) {
+             baseColors.copy(activeTrackColor = Color.Transparent)
+@@ -824,6 +866,21 @@ private fun VolumeSlider(
+                                     val activeTrackWidth = activeTrackEnd - activeTrackStart
+                                     val inactiveTrackWidth = inactiveTrackEnd - inactiveTrackStart
+ 
++                                    if (isLightTheme && inactiveTrackWidth > 6.dp.toPx()) {
++                                        val sw = 1.5.dp.toPx()
++                                        val left = if (isRtl) sw / 2f else inactiveTrackStart + sw / 2f
++                                        val width = (inactiveTrackWidth - sw).coerceAtLeast(0f)
++                                        if (width > 0f) {
++                                            drawRoundRect(
++                                                color = Color.Black,
++                                                topLeft = Offset(left, sw / 2f),
++                                                size = Size(width, (size.height - sw).coerceAtLeast(0f)),
++                                                cornerRadius = CornerRadius(trackCornerDp.toPx()),
++                                                style = Stroke(width = sw),
++                                            )
++                                        }
++                                    }
++
+                                     if (
+                                         iconSize.toSize().width <
+                                             inactiveTrackWidth - IconPadding.toPx() * 2
+@@ -906,6 +963,7 @@ private fun VolumeRingerButton(
+         onDispose { runCatching { context.unregisterReceiver(receiver) } }
+     }
+ 
++    val isLightTheme = MaterialTheme.colorScheme.surface.luminance() >= 0.5f
+     val isOn = ringerMode != AudioManager.RINGER_MODE_SILENT
+     val ringerBrush: Brush? = if (isOn) gradientColors?.diagonal() else null
+ 
+@@ -913,18 +971,18 @@ private fun VolumeRingerButton(
+         animateColorAsState(
+             targetValue =
+                 if (isOn) {
+-                    MaterialTheme.colorScheme.primary
++                    if (isLightTheme) Color.Black else MaterialTheme.colorScheme.primary
+                 } else {
+-                    LocalAndroidColorScheme.current.surfaceEffect1
++                    if (isLightTheme) Color.White else LocalAndroidColorScheme.current.surfaceEffect1
+                 }
+         )
+     val iconTint by
+         animateColorAsState(
+             targetValue =
+                 if (isOn) {
+-                    MaterialTheme.colorScheme.onPrimary
++                    if (isLightTheme) Color.White else MaterialTheme.colorScheme.onPrimary
+                 } else {
+-                    MaterialTheme.colorScheme.onSurface
++                    if (isLightTheme) Color.Black else MaterialTheme.colorScheme.onSurface
+                 }
+         )
+     val animatedCornerRadius by
+@@ -969,7 +1027,8 @@ private fun VolumeRingerButton(
+             Modifier.size(buttonSize)
+                 .clip(ringerShape)
+                 .background(backgroundColor)
+-                .thenIf(ringerBrush != null) { Modifier.background(ringerBrush!!) },
++                .thenIf(ringerBrush != null) { Modifier.background(ringerBrush!!) }
++                .thenIf(!isOn && isLightTheme) { Modifier.border(1.5.dp, Color.Black, ringerShape) },
+     ) {
+         Icon(
+             painter = painterResource(painterRes),
+@@ -1187,21 +1246,22 @@ private fun drawAutoBrightnessButton(
+     gradientColors: GradientColors? = null,
+     buttonSize: Dp = 52.dp,
+ ) {
++    val isLightTheme = MaterialTheme.colorScheme.surface.luminance() >= 0.5f
+     val view = LocalView.current
+     val coroutineScope = rememberCoroutineScope()
+     val autoBrush: Brush? = if (autoMode) gradientColors?.diagonal() else null
+     val backgroundColor by animateColorAsState(
+         targetValue = if (autoMode) {
+-            MaterialTheme.colorScheme.primary
++            if (isLightTheme) Color.Black else MaterialTheme.colorScheme.primary
+         } else {
+-            LocalAndroidColorScheme.current.surfaceEffect1
++            if (isLightTheme) Color.White else LocalAndroidColorScheme.current.surfaceEffect1
+         }
+     )
+     val iconTint by animateColorAsState(
+         targetValue = if (autoMode) {
+-            MaterialTheme.colorScheme.onPrimary
++            if (isLightTheme) Color.White else MaterialTheme.colorScheme.onPrimary
+         } else {
+-            MaterialTheme.colorScheme.onSurface
++            if (isLightTheme) Color.Black else MaterialTheme.colorScheme.onSurface
+         }
+     )
+     val painterRes = if (autoMode) {
+@@ -1243,6 +1303,9 @@ private fun drawAutoBrightnessButton(
+             .thenIf(autoBrush != null) {
+                 Modifier.background(autoBrush!!)
+             }
++            .thenIf(!autoMode && isLightTheme) {
++                Modifier.border(1.5.dp, Color.Black, autoIconShape)
++            }
+     ) {
+         Icon(
+             painter = painterResource(painterRes),
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/panels/ui/compose/infinitegrid/Tile.kt b/packages/SystemUI/src/com/android/systemui/qs/panels/ui/compose/infinitegrid/Tile.kt
+index 1892242a2..373064e8d 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/panels/ui/compose/infinitegrid/Tile.kt
++++ b/packages/SystemUI/src/com/android/systemui/qs/panels/ui/compose/infinitegrid/Tile.kt
+@@ -408,6 +408,17 @@ fun ContentScope.Tile(
+                                     brush = colorOSTileRim(),
+                                     shape = tileShape,
+                                 )
++                            } else if (
++                                !classicStyle &&
++                                !nothingStyle &&
++                                !wantCircle &&
++                                MaterialTheme.colorScheme.surface.luminance() >= 0.5f
++                            ) {
++                                Modifier.border(
++                                    width = 1.5.dp,
++                                    color = colors.outline,
++                                    shape = outerShape,
++                                )
+                             } else {
+                                 Modifier
+                             }
+@@ -1395,66 +1406,142 @@ private object TileDefaults {
+     /** An active tile uses the active color as background */
+     @Composable
+     @ReadOnlyComposable
+-    fun activeTileColors(gradient: Brush?): TileColors =
+-        TileColors(
+-            background = MaterialTheme.colorScheme.primary,
+-            iconBackground = MaterialTheme.colorScheme.primary,
+-            label = MaterialTheme.colorScheme.onPrimary,
+-            secondaryLabel = MaterialTheme.colorScheme.onPrimary,
+-            icon = MaterialTheme.colorScheme.onPrimary,
+-            outline = MaterialTheme.colorScheme.primary,
+-            classicLabel = MaterialTheme.colorScheme.onSurface,
+-            classicSecondaryLabel = MaterialTheme.colorScheme.onSurface,
+-            backgroundGradient = gradient,
+-        )
++    fun activeTileColors(gradient: Brush?): TileColors {
++        val light = MaterialTheme.colorScheme.surface.luminance() >= 0.5f
++        return if (light) {
++            TileColors(
++                background = Color.Black,
++                iconBackground = Color.Black,
++                label = Color.White,
++                secondaryLabel = Color(0xFFDDDDDD),
++                icon = Color.White,
++                outline = Color.Black,
++                classicLabel = Color.Black,
++                classicSecondaryLabel = Color(0xFF222222),
++                backgroundGradient = gradient,
++            )
++        } else {
++            TileColors(
++                background = MaterialTheme.colorScheme.primary,
++                iconBackground = MaterialTheme.colorScheme.primary,
++                label = MaterialTheme.colorScheme.onPrimary,
++                secondaryLabel = MaterialTheme.colorScheme.onPrimary,
++                icon = MaterialTheme.colorScheme.onPrimary,
++                outline = MaterialTheme.colorScheme.primary,
++                classicLabel = MaterialTheme.colorScheme.onSurface,
++                classicSecondaryLabel = MaterialTheme.colorScheme.onSurface,
++                backgroundGradient = gradient,
++            )
++        }
++    }
+ 
+     /** An active tile with dual target only show the active color on the icon */
+     @Composable
+     @ReadOnlyComposable
+-    fun activeDualTargetTileColors(gradient: Brush?): TileColors =
+-        TileColors(
+-            background = LocalAndroidColorScheme.current.surfaceEffect1,
+-            iconBackground = MaterialTheme.colorScheme.primary,
+-            label = MaterialTheme.colorScheme.onSurface,
+-            secondaryLabel = MaterialTheme.colorScheme.onSurface,
+-            icon = MaterialTheme.colorScheme.onPrimary,
+-            outline = MaterialTheme.colorScheme.primary,
+-            classicLabel = MaterialTheme.colorScheme.onSurface.copy(alpha = .9f),
+-            classicSecondaryLabel = MaterialTheme.colorScheme.onSurface.copy(alpha = .8f),
+-            backgroundGradient = gradient,
+-        )
++    fun activeDualTargetTileColors(gradient: Brush?): TileColors {
++        val light = MaterialTheme.colorScheme.surface.luminance() >= 0.5f
++        return if (light) {
++            TileColors(
++                background = Color.White,
++                iconBackground = Color.Black,
++                label = Color.Black,
++                secondaryLabel = Color(0xFF222222),
++                icon = Color.White,
++                outline = Color.Black,
++                classicLabel = Color.Black,
++                classicSecondaryLabel = Color(0xFF222222),
++                backgroundGradient = gradient,
++            )
++        } else {
++            TileColors(
++                background = LocalAndroidColorScheme.current.surfaceEffect1,
++                iconBackground = MaterialTheme.colorScheme.primary,
++                label = MaterialTheme.colorScheme.onSurface,
++                secondaryLabel = MaterialTheme.colorScheme.onSurface,
++                icon = MaterialTheme.colorScheme.onPrimary,
++                outline = MaterialTheme.colorScheme.primary,
++                classicLabel = MaterialTheme.colorScheme.onSurface.copy(alpha = .9f),
++                classicSecondaryLabel = MaterialTheme.colorScheme.onSurface.copy(alpha = .8f),
++                backgroundGradient = gradient,
++            )
++        }
++    }
+ 
+     @Composable
+     @ReadOnlyComposable
+-    fun inactiveDualTargetTileColors(): TileColors =
+-        TileColors(
+-            background = LocalAndroidColorScheme.current.surfaceEffect1,
+-            iconBackground = LocalAndroidColorScheme.current.surfaceEffect2,
+-            label = MaterialTheme.colorScheme.onSurface,
+-            secondaryLabel = MaterialTheme.colorScheme.onSurface,
+-            icon = MaterialTheme.colorScheme.onSurface,
+-            outline = MaterialTheme.colorScheme.onSurface,
+-            classicLabel = MaterialTheme.colorScheme.onSurface.copy(alpha = .9f),
+-            classicSecondaryLabel = MaterialTheme.colorScheme.onSurface.copy(alpha = .8f),
+-        )
++    fun inactiveDualTargetTileColors(): TileColors {
++        val light = MaterialTheme.colorScheme.surface.luminance() >= 0.5f
++        return if (light) {
++            TileColors(
++                background = Color.White,
++                iconBackground = Color.Transparent,
++                label = Color.Black,
++                secondaryLabel = Color(0xFF222222),
++                icon = Color.Black,
++                outline = Color.Black,
++                classicLabel = Color.Black,
++                classicSecondaryLabel = Color(0xFF222222),
++            )
++        } else {
++            TileColors(
++                background = LocalAndroidColorScheme.current.surfaceEffect1,
++                iconBackground = LocalAndroidColorScheme.current.surfaceEffect2,
++                label = MaterialTheme.colorScheme.onSurface,
++                secondaryLabel = MaterialTheme.colorScheme.onSurface,
++                icon = MaterialTheme.colorScheme.onSurface,
++                outline = MaterialTheme.colorScheme.onSurface,
++                classicLabel = MaterialTheme.colorScheme.onSurface.copy(alpha = .9f),
++                classicSecondaryLabel = MaterialTheme.colorScheme.onSurface.copy(alpha = .8f),
++            )
++        }
++    }
+ 
+     @Composable
+     @ReadOnlyComposable
+-    fun inactiveTileColors(): TileColors =
+-        TileColors(
+-            background = LocalAndroidColorScheme.current.surfaceEffect1,
+-            iconBackground = Color.Transparent,
+-            label = MaterialTheme.colorScheme.onSurface,
+-            secondaryLabel = MaterialTheme.colorScheme.onSurface,
+-            icon = MaterialTheme.colorScheme.onSurface,
+-            outline = MaterialTheme.colorScheme.onSurface,
+-            classicLabel = MaterialTheme.colorScheme.onSurface.copy(alpha = .9f),
+-            classicSecondaryLabel = MaterialTheme.colorScheme.onSurface.copy(alpha = .8f),
+-        )
++    fun inactiveTileColors(): TileColors {
++        val light = MaterialTheme.colorScheme.surface.luminance() >= 0.5f
++        return if (light) {
++            TileColors(
++                background = Color.White,
++                iconBackground = Color.Transparent,
++                label = Color.Black,
++                secondaryLabel = Color(0xFF222222),
++                icon = Color.Black,
++                outline = Color.Black,
++                classicLabel = Color.Black,
++                classicSecondaryLabel = Color(0xFF222222),
++            )
++        } else {
++            TileColors(
++                background = LocalAndroidColorScheme.current.surfaceEffect1,
++                iconBackground = Color.Transparent,
++                label = MaterialTheme.colorScheme.onSurface,
++                secondaryLabel = MaterialTheme.colorScheme.onSurface,
++                icon = MaterialTheme.colorScheme.onSurface,
++                outline = MaterialTheme.colorScheme.onSurface,
++                classicLabel = MaterialTheme.colorScheme.onSurface.copy(alpha = .9f),
++                classicSecondaryLabel = MaterialTheme.colorScheme.onSurface.copy(alpha = .8f),
++            )
++        }
++    }
+ 
+     @Composable
+     @ReadOnlyComposable
+     fun unavailableTileColors(): TileColors {
++        val light = MaterialTheme.colorScheme.surface.luminance() >= 0.5f
++        if (light) {
++            val disabledInk = Color(0xFF555555)
++            return TileColors(
++                background = Color.White,
++                iconBackground = Color.Transparent,
++                label = disabledInk,
++                secondaryLabel = disabledInk,
++                icon = disabledInk,
++                outline = Color(0xFF666666),
++                classicLabel = disabledInk,
++                classicSecondaryLabel = disabledInk,
++            )
++        }
+         val surfaceColor = MaterialTheme.colorScheme.surface.copy(alpha = .18f)
+         val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .38f)
+         return TileColors(
+diff --git a/packages/SystemUI/src/com/android/systemui/shade/ui/ShadeColors.kt b/packages/SystemUI/src/com/android/systemui/shade/ui/ShadeColors.kt
+index 96c39b0dc..eae300ae7 100644
+--- a/packages/SystemUI/src/com/android/systemui/shade/ui/ShadeColors.kt
++++ b/packages/SystemUI/src/com/android/systemui/shade/ui/ShadeColors.kt
+@@ -156,6 +156,7 @@ object ShadeColors {
+         // The flat Nothing OS 5.0 panel sets its own opaque cards
+         if (isNothingFlatPanel(context)) return context.getColor(R.color.nothing_os_surface)
+         val s = spec(style(context), isNight(context))
++        if (s == null && !isNight(context)) return Color.WHITE
+         val panel = if (s != null) fallbackPanel(context, s) else shadePanelFallback(context)
+         return ColorUtils.compositeColors(SurfaceEffectColors.surfaceEffect1(context), panel)
+     }
+@@ -272,6 +273,8 @@ object ShadeColors {
+             if (withScrim) ColorUtils.compositeColors(
+                 shadePanelStandard(context), shadePanelScrimBehind(context))
+             else shadePanelStandard(context)
++        } else if (!isNight(context)) {
++            Color.WHITE
+         } else {
+             context.getColor(R.color.shade_panel_fallback)
+         }
+@@ -293,6 +296,8 @@ object ShadeColors {
+         ) == 1
+         return if (useBlackTheme && isNightMode) {
+             Color.BLACK
++        } else if (!isNightMode) {
++            Color.WHITE
+         } else {
+             context.getColor(R.color.shade_panel_fallback)
+         }
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/footer/ui/view/FooterView.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/footer/ui/view/FooterView.java
+index 60e0b1f89..ad817734d 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/footer/ui/view/FooterView.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/footer/ui/view/FooterView.java
+@@ -34,6 +34,9 @@ import android.graphics.Color;
+ import android.graphics.ColorFilter;
+ import android.graphics.PorterDuffColorFilter;
+ import android.graphics.drawable.Drawable;
++import android.graphics.drawable.GradientDrawable;
++import android.graphics.drawable.InsetDrawable;
++import android.graphics.drawable.RippleDrawable;
+ import android.util.AttributeSet;
+ import android.util.IndentingPrintWriter;
+ import android.view.View;
+@@ -305,8 +308,11 @@ public class FooterView extends StackScrollerDecorView {
+      */
+     public void updateColors() {
+         Resources.Theme theme = mContext.getTheme();
+-        final @ColorInt int onSurface = mContext.getColor(
+-                com.android.internal.R.color.materialColorOnSurface);
++        boolean isLight = (mContext.getResources().getConfiguration().uiMode
++                & Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES;
++        final @ColorInt int onSurface = isLight
++                ? Color.BLACK
++                : mContext.getColor(com.android.internal.R.color.materialColorOnSurface);
+         // Same resource, separate drawables to prevent touch effects from showing on the wrong
+         // button.
+         final Drawable clearAllBg = theme.getDrawable(R.drawable.notif_footer_btn_background);
+@@ -314,7 +320,13 @@ public class FooterView extends StackScrollerDecorView {
+         final Drawable historyBg = theme.getDrawable(R.drawable.notif_footer_btn_background);
+         final @ColorInt int scHigh;
+ 
+-        if (!notificationFooterBackgroundTintOptimization()) {
++        if (isLight && !mIsBlurSupported) {
++            scHigh = Color.WHITE;
++            int strokePx = Math.max(2, Math.round(1.5f * getResources().getDisplayMetrics().density));
++            applyEinkOutline(clearAllBg, strokePx);
++            applyEinkOutline(settingsBg, strokePx);
++            applyEinkOutline(historyBg, strokePx);
++        } else if (!notificationFooterBackgroundTintOptimization()) {
+             if (notificationShadeBlur()) {
+                 if (mIsBlurSupported) {
+                     Color backgroundColor = Color.valueOf(
+@@ -365,6 +377,23 @@ public class FooterView extends StackScrollerDecorView {
+         }
+     }
+ 
++    private static void applyEinkOutline(Drawable d, int strokePx) {
++        if (d == null) return;
++        Drawable cur = d.mutate();
++        if (cur instanceof RippleDrawable) {
++            RippleDrawable rd = (RippleDrawable) cur;
++            if (rd.getNumberOfLayers() > 0) cur = rd.getDrawable(0);
++        }
++        if (cur instanceof InsetDrawable) {
++            cur = ((InsetDrawable) cur).getDrawable();
++        }
++        if (cur instanceof GradientDrawable) {
++            GradientDrawable gd = (GradientDrawable) cur.mutate();
++            gd.setColor(Color.WHITE);
++            gd.setStroke(strokePx, Color.BLACK);
++        }
++    }
++
+     public void setIsBlurSupported(boolean isBlurSupported) {
+         if (notificationShadeBlur()) {
+             if (mIsBlurSupported == isBlurSupported) {
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ActivatableNotificationView.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ActivatableNotificationView.java
+index f8d21db2c..195a3f1d9 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ActivatableNotificationView.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ActivatableNotificationView.java
+@@ -155,9 +155,15 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView
+     }
+ 
+     protected void updateColors() {
++        boolean lightTheme = (mContext.getResources().getConfiguration().uiMode
++                & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
++                != android.content.res.Configuration.UI_MODE_NIGHT_YES;
+         if (usesTransparentBackground()) {
+             mNormalColor = SurfaceEffectColors.surfaceEffect1(getContext());
+             mOpaqueColor = ShadeColors.fallbackCardSurface(getContext());
++        } else if (lightTheme) {
++            mNormalColor = Color.WHITE;
++            mOpaqueColor = Color.WHITE;
+         } else {
+             mNormalColor = mContext.getColor(
+                     com.android.internal.R.color.materialColorSurfaceContainerHigh);
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationBackgroundView.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationBackgroundView.java
+index a4c71815a..7b46261cb 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationBackgroundView.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationBackgroundView.java
+@@ -21,7 +21,9 @@ import static com.android.systemui.util.ColorUtilKt.hexColorString;
+ 
+ import android.content.Context;
+ import android.content.res.ColorStateList;
++import android.content.res.Configuration;
+ import android.graphics.Canvas;
++import android.graphics.Color;
+ import android.graphics.Path;
+ import android.graphics.PorterDuff;
+ import android.graphics.Rect;
+@@ -98,6 +100,8 @@ public class NotificationBackgroundView extends View implements Dumpable,
+                 R.color.notification_state_color_dark);
+         if (mIsBlurSupported) {
+             mNormalColor = SurfaceEffectColors.surfaceEffect1(getContext());
++        } else if (isLightTheme()) {
++            mNormalColor = Color.WHITE;
+         } else {
+             mNormalColor = mContext.getColor(
+                     com.android.internal.R.color.materialColorSurfaceContainerHigh);
+@@ -400,18 +404,41 @@ public class NotificationBackgroundView extends View implements Dumpable,
+         return ((LayerDrawable) mBackground).getDrawable(1);
+     }
+ 
++    private boolean isLightTheme() {
++        return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
++                != Configuration.UI_MODE_NIGHT_YES;
++    }
++
++    private int einkStrokePx() {
++        return Math.max(2, Math.round(1.5f * getResources().getDisplayMetrics().density));
++    }
++
+     public void setTint(int tintColor) {
+         Drawable baseLayer = getBaseBackgroundLayer();
+-        if (mIsBlurSupported) {
+-            ((GradientDrawable) baseLayer.mutate()).setColor(tintColor);
++        boolean light = isLightTheme();
++        int fill = tintColor != 0 ? tintColor : mNormalColor;
++        if (light && !mIsBlurSupported && fill == mNormalColor) {
++            fill = Color.WHITE;
++        }
++        if (baseLayer instanceof GradientDrawable) {
++            GradientDrawable gd = (GradientDrawable) baseLayer.mutate();
++            gd.setTintList(null);
++            gd.setColor(fill);
++            if (light && !ContrastColorUtil.isColorDark(fill)) {
++                gd.setStroke(einkStrokePx(), Color.BLACK);
++            } else {
++                gd.setStroke(0, Color.TRANSPARENT);
++            }
++        } else if (mIsBlurSupported) {
++            ((GradientDrawable) baseLayer.mutate()).setColor(fill);
+         } else {
+             baseLayer.mutate().setTintMode(PorterDuff.Mode.SRC_ATOP);
+-            baseLayer.setTint(tintColor);
++            baseLayer.setTint(fill);
+         }
+         if (mBackgroundBlurDrawable != null) {
+-            mBackgroundBlurDrawable.setColor(tintColor);
++            mBackgroundBlurDrawable.setColor(fill);
+         }
+-        mTintColor = tintColor;
++        mTintColor = fill;
+         setStatefulColors();
+         invalidate();
+     }
+-- 
+2.43.0
+

@@ -29,6 +29,16 @@ public class ShadeSettingsActivity extends Activity {
     private void render() {
         list = SettingsUi.page(this, "Notification shade", false);
 
+        SettingsUi.category(list, "Shade");
+        boolean customShade = ShadeService.useCustomShade(this);
+        SettingsUi.row(list, "Use custom e-ink shade",
+                "Off = high-contrast stock Android shade (recommended on updated ROM). Lock screen and volume panel stay active either way.",
+                SettingsUi.pill(this, customShade), v -> {
+                    p.edit().putBoolean(ShadeService.PREF_CUSTOM_SHADE, !customShade).apply();
+                    sendBroadcast(new Intent(ShadeService.ACTION_SHADE_MODE_CHANGED));
+                    render();
+                });
+
         SettingsUi.category(list, "Front light");
         boolean dual = !"single".equals(p.getString("bright_mode", "dual"));
         String[] names = {"Cool + warm sliders", "One slider"};

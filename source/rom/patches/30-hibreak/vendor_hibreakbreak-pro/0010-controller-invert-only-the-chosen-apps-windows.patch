@@ -1,0 +1,163 @@
+From d5619dbfee177e5f29364e463f1a2d65dc33907f Mon Sep 17 00:00:00 2001
+From: HiBreak Pro A17 <hibreak-pro-a17@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 19:53:04 +0100
+Subject: [PATCH] controller: invert only the chosen apps' windows
+
+Per-app "Invert colors" no longer switches the display-wide
+accessibility inversion on each app change. The controller publishes
+the apps switched on (invert:<pkg>) as Settings.Global
+eink_invert_packages whenever they change and at start, and the
+framework inverts only those apps' windows, so the status bar, shade,
+volume panel and keyboard keep their colours.
+
+Once, on upgrade, turn off the display-wide inversion the old
+controller may have left on.
+---
+ .../A9AccessibilityService.kt                 | 48 +++++++++++++------
+ .../com/lmqr/ha9_comp_service/MenuExtras.kt   |  9 ++--
+ 2 files changed, 38 insertions(+), 19 deletions(-)
+
+diff --git a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/A9AccessibilityService.kt b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/A9AccessibilityService.kt
+index 6b63f19..4c006fb 100644
+--- a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/A9AccessibilityService.kt
++++ b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/A9AccessibilityService.kt
+@@ -46,7 +46,10 @@ private const val PIE_OPEN_ACTION = "local.claude.pie.PIE_OPEN"
+ 
+ class A9AccessibilityService : AccessibilityService(),
+     SharedPreferences.OnSharedPreferenceChangeListener {
+-    companion object { var connected: A9AccessibilityService? = null; private set }
++    companion object {
++        var connected: A9AccessibilityService? = null; private set
++        private const val INVERT_PACKAGES_SETTING = "eink_invert_packages"
++    }
+     private lateinit var commandRunner: CommandRunner
+     private lateinit var refreshModeManager: RefreshModeManager
+     private lateinit var sharedPreferences: SharedPreferences
+@@ -159,8 +162,8 @@ class A9AccessibilityService : AccessibilityService(),
+                     val m = intent.getIntExtra("mode", -1)
+                     overrideNeutral = m >= 0 && intent.getBooleanExtra("neutral", false)
+                     refreshModeManager.overrideMode = if (m in 0..4) RefreshMode.fromInt(m) else null
+-                    if (overrideNeutral) { imageToneManager.resetForSleep(); setInverted(false) }
+-                    else if (m < 0) { imageToneManager.apply(); lastForegroundPackage?.let { applyInvert(it) } }
++                    if (overrideNeutral) imageToneManager.resetForSleep()
++                    else if (m < 0) imageToneManager.apply()
+                     menuBinding.updateButtons(refreshModeManager.currentMode)
+                 }
+             }
+@@ -275,6 +278,16 @@ class A9AccessibilityService : AccessibilityService(),
+             }
+             edit.putBoolean("hibreak_hyper_default_v1", true).apply()
+         }
++        // Per-app "Invert colors" used to switch the display-wide inversion whenever an app came to the front,
++        // which also inverted the shade, volume panel and keyboard. The framework now inverts only those apps'
++        // windows; turn off the display-wide inversion the old controller may have left on, once.
++        if (!sharedPreferences.getBoolean("hibreak_app_invert_v1", false)) {
++            try {
++                android.provider.Settings.Secure.putInt(contentResolver, "accessibility_display_inversion_enabled", 0)
++            } catch (e: Exception) { Log.w("HiBreakDefaults", "display inversion not reset", e) }
++            sharedPreferences.edit().putBoolean("hibreak_app_invert_v1", true).apply()
++        }
++        publishInvertedPackages()
+         sharedPreferences.registerOnSharedPreferenceChangeListener(this)
+         refreshModeManager = RefreshModeManager(
+             sharedPreferences,
+@@ -539,8 +552,9 @@ class A9AccessibilityService : AccessibilityService(),
+ 
+ 
+                     brightnessManager.setupSeekBars(lightSeekbar, lightWarmSeekbar)
+-                    MenuExtras.attach(this@A9AccessibilityService, this, brightnessManager, sharedPreferences,
+-                        { imageToneManager.currentPackage }) { pkg -> applyInvert(pkg) }
++                    MenuExtras.attach(this@A9AccessibilityService, this, brightnessManager, sharedPreferences) {
++                        imageToneManager.currentPackage
++                    }
+                     bindImageControls(this)
+                     clearScreen.setOnClickListener { close(); this@A9AccessibilityService.clearScreen("menu") }
+                     updateButtons(refreshModeManager.currentMode)
+@@ -670,22 +684,25 @@ class A9AccessibilityService : AccessibilityService(),
+         refreshModeManager.onAppChange(packageName)
+         imageToneManager.onAppChange(packageName)
+         if (overrideNeutral) imageToneManager.resetForSleep()
+-        if (packageName != this.packageName) applyInvert(packageName)
+         menuBinding.updateButtons(refreshModeManager.currentMode)
+     }
+ 
+     private var overrideNeutral = false
+ 
+-    /** Per-app "Invert colors": flips the system colour inversion when that app comes to the front. */
+-    private fun applyInvert(pkg: String) {
+-        setInverted(!overrideNeutral && sharedPreferences.getBoolean("invert:$pkg", false))
+-    }
+-
+-    private fun setInverted(on: Boolean) {
++    /**
++     * Per-app "Invert colors": publishes the apps switched on (invert:<pkg>) as Settings.Global
++     * eink_invert_packages. ColorDisplayService inverts just those apps' windows, so the status bar, shade,
++     * volume panel and keyboard keep their colours, and an app is inverted wherever it shows.
++     */
++    private fun publishInvertedPackages() {
++        val packages = sharedPreferences.all.entries
++            .filter { it.key.startsWith(MenuExtras.INVERT_PREFIX) && it.value == true }
++            .map { it.key.removePrefix(MenuExtras.INVERT_PREFIX) }
++            .sorted()
++            .joinToString(",")
+         try {
+-            val cur = android.provider.Settings.Secure.getInt(contentResolver, "accessibility_display_inversion_enabled", 0) == 1
+-            if (cur != on) android.provider.Settings.Secure.putInt(contentResolver, "accessibility_display_inversion_enabled", if (on) 1 else 0)
+-        } catch (_: Exception) {}
++            android.provider.Settings.Global.putString(contentResolver, INVERT_PACKAGES_SETTING, packages)
++        } catch (e: Exception) { Log.w("HiBreakInvert", "inverted apps not published", e) }
+     }
+ 
+     private fun bindImageControls(menu: FloatingMenuViewAccessor) {
+@@ -726,6 +743,7 @@ class A9AccessibilityService : AccessibilityService(),
+     }
+ 
+     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
++        if (key?.startsWith(MenuExtras.INVERT_PREFIX) == true) publishInvertedPackages()
+         when (key) {
+             RefreshModeManager.FAST_KEYBOARD -> refreshModeManager.updateEffectiveMode()
+             ImageToneManager.DEFAULT_CONTRAST, ImageToneManager.DEFAULT_DARKNESS -> {
+diff --git a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/MenuExtras.kt b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/MenuExtras.kt
+index da1b71e..e7f50c4 100644
+--- a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/MenuExtras.kt
++++ b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/MenuExtras.kt
+@@ -14,6 +14,8 @@ import android.widget.TextView
+ 
+ /** Extra rows for the per-app e-ink menu: light presets and a per-app "Invert colors" switch. */
+ object MenuExtras {
++    /** invert:<pkg> = true inverts that app's windows (the service publishes these to the framework). */
++    const val INVERT_PREFIX = "invert:"
+     private const val TAG_INVERT = "extras_invert"
+     private var updating = false
+     private val PRESETS = listOf("day" to "Day", "reading" to "Read", "evening" to "Evening", "bedtime" to "Bedtime", "off" to "Off")
+@@ -21,7 +23,7 @@ object MenuExtras {
+     private fun dp(c: Context, v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, c.resources.displayMetrics).toInt()
+ 
+     fun attach(c: Context, menu: FloatingMenuViewAccessor, brightness: BrightnessManager, prefs: SharedPreferences,
+-               currentPkg: () -> String, applyInvert: (String) -> Unit) {
++               currentPkg: () -> String) {
+         val root = menu.root as? ViewGroup ?: return
+         val anchor = root.findViewById<View>(R.id.use_default_contrast)
+         var index = root.indexOfChild(anchor).takeIf { it >= 0 } ?: root.childCount
+@@ -53,8 +55,7 @@ object MenuExtras {
+             if (updating) return@setOnCheckedChangeListener
+             val pkg = currentPkg()
+             if (pkg.isEmpty()) return@setOnCheckedChangeListener
+-            prefs.edit().putBoolean("invert:$pkg", on).apply()
+-            applyInvert(pkg)
++            prefs.edit().putBoolean("$INVERT_PREFIX$pkg", on).apply()
+         }
+         refresh(menu, prefs, currentPkg())
+     }
+@@ -62,7 +63,7 @@ object MenuExtras {
+     fun refresh(menu: FloatingMenuViewAccessor, prefs: SharedPreferences, pkg: String) {
+         val inv = menu.root.findViewWithTag<Switch>(TAG_INVERT) ?: return
+         updating = true
+-        inv.isChecked = prefs.getBoolean("invert:$pkg", false)
++        inv.isChecked = prefs.getBoolean("$INVERT_PREFIX$pkg", false)
+         updating = false
+     }
+ }
+-- 
+2.43.0
+

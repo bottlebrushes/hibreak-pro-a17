@@ -1,0 +1,83 @@
+From 9d71127d00dfface32d710b92200ce8909787fec Mon Sep 17 00:00:00 2001
+From: HiBreak Pro A17 <hibreak-pro-a17@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 19:53:04 +0100
+Subject: [PATCH] renderengine: apply layer colour transforms to the encoded
+ colour
+
+A layer's own colour transform (per-app inversion or saturation) was
+always applied in linear space through the linear effect. For the
+per-app inversion that made greys far lighter than the display-wide
+accessibility inversion (sRGB 0.75 became 0.72 instead of 0.25).
+
+Unless a layer needs the linear effect for tone mapping, dimming or a
+fake output dataspace, apply its colour transform as a colour filter
+on the encoded colour, before dimming and the display transform, the
+same way the display transform is applied.
+---
+ libs/renderengine/skia/SkiaRenderEngine.cpp | 27 +++++++++++++++++----
+ 1 file changed, 22 insertions(+), 5 deletions(-)
+
+diff --git a/libs/renderengine/skia/SkiaRenderEngine.cpp b/libs/renderengine/skia/SkiaRenderEngine.cpp
+index 7a0bd07..9b0b891 100644
+--- a/libs/renderengine/skia/SkiaRenderEngine.cpp
++++ b/libs/renderengine/skia/SkiaRenderEngine.cpp
+@@ -1406,15 +1406,25 @@ void SkiaRenderEngine::drawLayersInternal(
+         // The reason of tone shift here is because HDR layers manage white point
+         // luminance in linear space, which color pipelines request GAMMA_OETF break
+         // without a gamma 2.2 fixup.
+-        const bool requiresLinearEffect = layer.colorTransform != mat4() ||
++        // HiBreak: a layer's own colour transform (per-app inversion or saturation) is applied
++        // like the display transform, to the encoded colour, unless the layer needs the linear
++        // effect anyway. Applied in linear space, an inverted app's greys came out far lighter
++        // than under accessibility inversion (sRGB 0.75 -> 0.72 instead of 0.25).
++        const bool requiresLinearEffect =
+                 (needsToneMapping(layer.sourceDataspace, display.outputDataspace)) ||
+                 (dimInLinearSpace && !equalsWithinMargin(1.f, layerDimmingRatio)) ||
+                 useFakeOutputDataspaceForRuntimeEffect;
++        const sk_sp<SkColorFilter> layerColorTransform =
++                layer.colorTransform != mat4() && !requiresLinearEffect
++                ? SkColorFilters::Matrix(toSkColorMatrix(layer.colorTransform),
++                                         kDisplayColorTransformClamp)
++                : nullptr;
+ 
+         // quick abort from drawing the remaining portion of the layer
+         if (layer.skipContentDraw ||
+             (layer.alpha == 0 && !requiresLinearEffect && !layer.disableBlending &&
+-             (!displayColorTransform || displayColorTransform->isAlphaUnchanged()))) {
++             (!displayColorTransform || displayColorTransform->isAlphaUnchanged()) &&
++             (!layerColorTransform || layerColorTransform->isAlphaUnchanged()))) {
+             continue;
+         }
+ 
+@@ -1644,6 +1654,12 @@ void SkiaRenderEngine::drawLayersInternal(
+         // An A8 buffer will already have the proper color filter attached to
+         // its paint, including the displayColorTransform as needed.
+         if (!paint.getColorFilter()) {
++            // The layer transform comes first, then any dimming, then the display transform.
++            const auto withLayerTransform = [&](sk_sp<SkColorFilter> outer) {
++                return layerColorTransform
++                        ? (outer ? outer->makeComposed(layerColorTransform) : layerColorTransform)
++                        : outer;
++            };
+             if (!dimInLinearSpace && !equalsWithinMargin(1.0, layerDimmingRatio)) {
+                 // If we don't dim in linear space, then when we gamma correct the dimming ratio we
+                 // can assume a gamma 2.2 transfer function.
+@@ -1657,11 +1673,12 @@ void SkiaRenderEngine::drawLayersInternal(
+                 const auto colorFilter =
+                         SkColorFilters::Matrix(toSkColorMatrix(std::move(dimmingMatrix)),
+                                                kDisplayColorTransformClamp);
++                const auto dimmed = withLayerTransform(colorFilter);
+                 paint.setColorFilter(displayColorTransform
+-                                             ? displayColorTransform->makeComposed(colorFilter)
+-                                             : colorFilter);
++                                             ? displayColorTransform->makeComposed(dimmed)
++                                             : dimmed);
+             } else {
+-                paint.setColorFilter(displayColorTransform);
++                paint.setColorFilter(withLayerTransform(displayColorTransform));
+             }
+         }
+ 
+-- 
+2.43.0
+

@@ -30,7 +30,9 @@ messages. The painting is a public-domain work fetched from the Art Institute of
   (0.01 scales), high-contrast text, light theme.
 - **HiBreak controller** (from [HiBreakBreak Pro](https://github.com/jaronsjarons/hibreakbreak-pro), built from
   source): per-app refresh modes (Clear / Balanced / Smooth / Fast / Hyper), full refresh, anti-ghosting, front light
-  (cool + warm), the side buttons (single / double / long press actions), a **Settings > E-ink display** page.
+  (cool + warm), the side buttons (single / double / long press actions), a **Settings > E-ink display** page,
+  and a per-app **Invert colors** switch in the e-ink menu that inverts only that app (white on black); the status
+  bar, shade, volume panel and keyboard keep their normal colours.
 - **E-ink Shade** (our app, built in as a privileged system app, no root needed): black-and-white quick settings
   (up to 15 tiles), front light section (Cool/Warm, Auto = adaptive brightness, Day/Read/Evening/Bedtime presets),
   notifications as cards, an e-ink volume panel, a lock screen with several styles (painting, clock, words, poetry,

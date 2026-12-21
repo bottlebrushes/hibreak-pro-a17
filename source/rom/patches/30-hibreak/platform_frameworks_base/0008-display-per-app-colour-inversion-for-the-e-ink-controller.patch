@@ -1,0 +1,257 @@
+From c6ca0928fdc1d190de25841ffc67100a7f9621da Mon Sep 17 00:00:00 2001
+From: HiBreak Pro A17 <hibreak-pro-a17@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 19:53:04 +0100
+Subject: [PATCH] display: per-app colour inversion for the e-ink controller
+
+The controller's per-app "Invert colors" switched the display-wide
+accessibility inversion whenever the app came to the front, so the
+status bar, shade, volume panel and keyboard were inverted too.
+
+ColorDisplayService now reads Settings.Global eink_invert_packages
+(comma-separated package names) and AppSaturationController applies
+the accessibility inversion matrix, composed with any app saturation,
+to every activity of those packages through the existing per-activity
+colour transform. Only those apps' windows are inverted, wherever
+they show.
+---
+ .../color/AppSaturationController.java        | 84 +++++++++++++++++--
+ .../display/color/ColorDisplayService.java    | 29 +++++++
+ 2 files changed, 107 insertions(+), 6 deletions(-)
+
+diff --git a/services/core/java/com/android/server/display/color/AppSaturationController.java b/services/core/java/com/android/server/display/color/AppSaturationController.java
+index 6a685bf18..8aa0c32c0 100644
+--- a/services/core/java/com/android/server/display/color/AppSaturationController.java
++++ b/services/core/java/com/android/server/display/color/AppSaturationController.java
+@@ -32,6 +32,7 @@ import java.util.HashMap;
+ import java.util.Iterator;
+ import java.util.List;
+ import java.util.Map;
++import java.util.Set;
+ 
+ class AppSaturationController {
+ 
+@@ -47,6 +48,24 @@ class AppSaturationController {
+     @VisibleForTesting
+     static final float[] TRANSLATION_VECTOR = {0f, 0f, 0f};
+ 
++    /**
++     * HiBreak per-app colour inversion: ColorDisplayService's accessibility MATRIX_INVERT_COLOR as a
++     * column-major 3x3 matrix plus translation, so an inverted app looks the same as it did under the
++     * display-wide inversion, but only that app's windows are inverted.
++     */
++    @VisibleForTesting
++    static final float[] INVERT_MATRIX = {
++            0.402f, -0.598f, -0.599f,
++            -1.174f, -0.174f, -1.175f,
++            -0.228f, -0.228f, 0.772f
++    };
++    @VisibleForTesting
++    static final float[] INVERT_TRANSLATION = {1f, 1f, 1f};
++
++    /** Packages whose windows are colour-inverted, for every user. */
++    @GuardedBy("mLock")
++    private Set<String> mInvertedPackages = Collections.emptySet();
++
+     /**
+      * Add an {@link WeakReference<ColorTransformController>} for a given package and userId.
+      */
+@@ -71,12 +90,33 @@ class AppSaturationController {
+         }
+     }
+ 
++    /**
++     * Replace the set of packages whose windows are colour-inverted (all users of each package).
++     */
++    public void setInvertedPackages(Set<String> packageNames) {
++        synchronized (mLock) {
++            final Set<String> previous = mInvertedPackages;
++            mInvertedPackages = packageNames;
++            for (Map.Entry<String, SparseArray<SaturationController>> app : mAppsMap.entrySet()) {
++                final boolean inverted = packageNames.contains(app.getKey());
++                if (inverted == previous.contains(app.getKey())) {
++                    continue;
++                }
++                final SparseArray<SaturationController> appUserIdMap = app.getValue();
++                for (int i = 0; i < appUserIdMap.size(); i++) {
++                    appUserIdMap.valueAt(i).setInverted(inverted);
++                }
++            }
++        }
++    }
++
+     /**
+      * Dump state information.
+      */
+     public void dump(PrintWriter pw) {
+         synchronized (mLock) {
+             pw.println("App Saturation: ");
++            pw.println("    Inverted packages: " + mInvertedPackages);
+             if (mAppsMap.size() == 0) {
+                 pw.println("    No packages");
+                 return;
+@@ -100,8 +140,11 @@ class AppSaturationController {
+      */
+     private SaturationController getSaturationControllerLocked(String packageName,
+             @UserIdInt int userId) {
+-        return getOrCreateSaturationControllerLocked(getOrCreateUserIdMapLocked(packageName),
+-                userId);
++        final SaturationController controller = getOrCreateSaturationControllerLocked(
++                getOrCreateUserIdMapLocked(packageName), userId);
++        // New controllers start with the package's inversion; setInvertedPackages updates the rest.
++        controller.mInverted = mInvertedPackages.contains(packageName);
++        return controller;
+     }
+ 
+     /**
+@@ -148,6 +191,22 @@ class AppSaturationController {
+         matrix[8] = luminance[2] + saturation;
+     }
+ 
++    /** {@code result = left * right} for column-major 3x3 matrices. */
++    @VisibleForTesting
++    static float[] multiply(float[] left, float[] right) {
++        final float[] result = new float[9];
++        for (int col = 0; col < 3; col++) {
++            for (int row = 0; row < 3; row++) {
++                float sum = 0f;
++                for (int k = 0; k < 3; k++) {
++                    sum += left[k * 3 + row] * right[col * 3 + k];
++                }
++                result[col * 3 + row] = sum;
++            }
++        }
++        return result;
++    }
++
+     private static class SaturationController {
+ 
+         private static final int FULL_SATURATION = 100;
+@@ -155,7 +214,12 @@ class AppSaturationController {
+         private final List<WeakReference<ColorTransformController>> mControllerRefs =
+                 new ArrayList<>();
+         private final ArrayMap<String, Integer> mSaturationLevels = new ArrayMap<>();
+-        private float[] mTransformMatrix = new float[9];
++        private boolean mInverted;
++
++        private boolean setInverted(boolean inverted) {
++            mInverted = inverted;
++            return !mControllerRefs.isEmpty() && updateState();
++        }
+ 
+         private boolean setSaturationLevel(String callingPackageName, int saturationLevel) {
+             if (saturationLevel == FULL_SATURATION) {
+@@ -173,7 +237,7 @@ class AppSaturationController {
+                 WeakReference<ColorTransformController> controller) {
+             clearExpiredReferences();
+             mControllerRefs.add(controller);
+-            if (!mSaturationLevels.isEmpty()) {
++            if (!mSaturationLevels.isEmpty() || mInverted) {
+                 return updateState();
+             }
+             return false;
+@@ -191,7 +255,14 @@ class AppSaturationController {
+         }
+ 
+         private boolean updateState() {
+-            computeGrayscaleTransformMatrix(calculateSaturationLevel() / 100f, mTransformMatrix);
++            // A fresh array per update: controllers copy it later, on the window manager's thread.
++            float[] matrix = new float[9];
++            computeGrayscaleTransformMatrix(calculateSaturationLevel() / 100f, matrix);
++            float[] translation = TRANSLATION_VECTOR;
++            if (mInverted) {
++                matrix = multiply(INVERT_MATRIX, matrix);
++                translation = INVERT_TRANSLATION;
++            }
+ 
+             boolean updated = false;
+             final Iterator<WeakReference<ColorTransformController>> iterator = mControllerRefs
+@@ -200,7 +271,7 @@ class AppSaturationController {
+                 WeakReference<ColorTransformController> controllerRef = iterator.next();
+                 final ColorTransformController controller = controllerRef.get();
+                 if (controller != null) {
+-                    controller.applyAppSaturation(mTransformMatrix, TRANSLATION_VECTOR);
++                    controller.applyAppSaturation(matrix, translation);
+                     updated = true;
+                 } else {
+                     // Purge cleared refs lazily to avoid accumulating a lot of dead windows
+@@ -224,6 +295,7 @@ class AppSaturationController {
+ 
+         private void dump(PrintWriter pw) {
+             pw.println("            mSaturationLevels: " + mSaturationLevels);
++            pw.println("            mInverted: " + mInverted);
+             pw.println("            mControllerRefs count: " + mControllerRefs.size());
+         }
+     }
+diff --git a/services/core/java/com/android/server/display/color/ColorDisplayService.java b/services/core/java/com/android/server/display/color/ColorDisplayService.java
+index bd5e9c36f..6393755eb 100644
+--- a/services/core/java/com/android/server/display/color/ColorDisplayService.java
++++ b/services/core/java/com/android/server/display/color/ColorDisplayService.java
+@@ -65,8 +65,10 @@ import android.os.Message;
+ import android.os.ParcelFileDescriptor;
+ import android.os.SystemProperties;
+ import android.os.UserHandle;
++import android.provider.Settings.Global;
+ import android.provider.Settings.Secure;
+ import android.provider.Settings.System;
++import android.util.ArraySet;
+ import android.util.MathUtils;
+ import android.util.Slog;
+ import android.util.SparseIntArray;
+@@ -165,6 +167,13 @@ public final class ColorDisplayService extends SystemService {
+             1f, 1f, 1f, 1f
+     };
+ 
++    /**
++     * HiBreak: comma-separated packages whose windows are colour-inverted (the e-ink controller's
++     * per-app "Invert colors"). Unlike accessibility inversion, the status bar, shade, volume panel
++     * and keyboard keep their colours.
++     */
++    private static final String EINK_INVERT_PACKAGES = "eink_invert_packages";
++
+     private static final int RESTORED_SETTINGS_ENABLED = -1;
+     private static final int SETTINGS_ENABLED_VALUE = 1;
+     private static final int SETTINGS_DISABLED_VALUE = 0;
+@@ -496,6 +505,9 @@ public final class ColorDisplayService extends SystemService {
+                             case Secure.DISPLAY_ENGINE_MODE:
+                                 mHandler.sendEmptyMessage(MSG_APPLY_UPDATE_DISPLAY_ENGINE);
+                                 break;
++                            case EINK_INVERT_PACKAGES:
++                                onInvertedPackagesChanged();
++                                break;
+                         }
+                     }
+                 }
+@@ -534,6 +546,9 @@ public final class ColorDisplayService extends SystemService {
+         }
+         cr.registerContentObserver(Secure.getUriFor(Secure.DISPLAY_ENGINE_MODE),
+                 false /* notifyForDescendants */, mContentObserver, mCurrentUser);
++        cr.registerContentObserver(Global.getUriFor(EINK_INVERT_PACKAGES),
++                false /* notifyForDescendants */, mContentObserver, mCurrentUser);
++        onInvertedPackagesChanged();
+ 
+         // Apply the accessibility settings first, since they override most other settings.
+         setUpColorInversionAccessibility();
+@@ -827,6 +842,20 @@ public final class ColorDisplayService extends SystemService {
+         }
+     }
+ 
++    private void onInvertedPackagesChanged() {
++        final String value = Global.getString(getContext().getContentResolver(),
++                EINK_INVERT_PACKAGES);
++        final ArraySet<String> packages = new ArraySet<>();
++        if (value != null) {
++            for (String name : value.split(",")) {
++                if (!name.isBlank()) {
++                    packages.add(name.trim());
++                }
++            }
++        }
++        mAppSaturationController.setInvertedPackages(packages);
++    }
++
+     /**
+      * Apply the accessibility inversion transform based on the settings value.
+      */
+-- 
+2.43.0
+

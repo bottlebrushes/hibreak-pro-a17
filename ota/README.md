@@ -29,7 +29,7 @@ backup of them.** A slot holds at most 5,760,557,056 bytes. Preloader, `lk`, `te
 
 ## Hosting
 
-The feed is static files, and the server must support HTTP range requests. Development images trust any USB computer
+The feed is static files; `hbota serve` serves them, and any other server must support HTTP range requests. Development images trust any USB computer
 (`ro.adb.secure=0`), so do not publish them; use a private network. The signing key can install software as root on
 every phone that trusts it: keep it out of Git and backups you do not control.
 
@@ -41,7 +41,10 @@ every phone that trusts it: keep it out of Git and backups you do not control.
 {"feed": "https://...", "public_key": "...", "drop_stock": false, "restart": "tap"}
 ```
 
-`restart` is `tap` (use the module's Action button) or `night` (while charging, 02:00-05:00).
+The phone wakes itself at 02:00 and installs updates until 05:00 if it is charging, on Wi-Fi and not in use. The
+module's Action button does the same at once. With `"restart": "tap"` a prepared system update waits for that button;
+with `"restart": "night"` the phone restarts into it by itself. After such a restart, apps that need the first unlock
+stay silent until the phone is unlocked.
 
 ## Tests
 

@@ -10,6 +10,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -21,12 +23,13 @@ const usage = `On the build server:
   hbota keygen -key FILE                       create the signing key and print the public key
   hbota publish -key FILE -feed DIR -name NAME -commit SHA -changelog TEXT
                 (-system system.img | APK_JSON...)   sign and publish one release
+  hbota serve -feed DIR -listen ADDR:PORT      serve a feed, read-only
 On the phone, as root:
   hbota check          look for a release; install apps, or prepare a system update
   hbota apply          restart into a prepared system update
   hbota status         print the state as JSON
   hbota guard|watch    used by the Magisk module during boot
-  hbota daemon         check regularly
+  hbota daemon         install updates at night while charging
 `
 
 func main() {
@@ -34,7 +37,7 @@ func main() {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
 	}
-	cmds := map[string]func([]string) error{"keygen": keygen, "publish": publish}
+	cmds := map[string]func([]string) error{"keygen": keygen, "publish": publish, "serve": serve}
 	for n, f := range phoneCommands {
 		cmds[n] = f
 	}
@@ -155,4 +158,20 @@ func isExt4(path string) error {
 		return errors.New(path + " is not a raw ext4 image")
 	}
 	return nil
+}
+
+func serve(args []string) error {
+	fs := flag.NewFlagSet("serve", flag.ExitOnError)
+	dir := fs.String("feed", "", "feed directory")
+	addr := fs.String("listen", "", "address and port; use a private network address")
+	fs.Parse(args)
+	files := http.FileServer(http.Dir(*dir))
+	return (&http.Server{Addr: *addr, ReadHeaderTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || strings.HasSuffix(r.URL.Path, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		log.Printf("%s %s %s", r.RemoteAddr, r.URL.Path, r.Header.Get("Range"))
+		files.ServeHTTP(w, r)
+	})}).ListenAndServe()
 }

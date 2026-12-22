@@ -40,12 +40,18 @@ var phoneCommands = map[string]func([]string) error{
 	"check": check, "apply": apply, "status": status, "guard": guard, "watch": watch, "daemon": daemon,
 }
 
+func init() {
+	// Go does not read Android's time zone; log times should match the phone's clock.
+	if l, err := time.LoadLocation(getprop("persist.sys.timezone")); err == nil {
+		time.Local = l
+	}
+}
+
 type config struct {
 	Feed      string `json:"feed"`
 	PublicKey string `json:"public_key"`
 	DropStock bool   `json:"drop_stock"` // the owner agreed to remove Bigme's unused product and system_ext
-	Restart   string `json:"restart"`    // "tap" (default) or "night": while charging with the screen off
-	Metered   bool   `json:"metered"`
+	Restart   string `json:"restart"`    // system updates: "tap" (default) waits for the Action button, "night" restarts
 }
 
 func loadConfig() (c config, err error) {
@@ -237,6 +243,7 @@ func locked(f func() error) error {
 }
 
 func check([]string) error {
+	defer stayAwake()()
 	c, err := loadConfig()
 	if err != nil {
 		return err
@@ -320,6 +327,9 @@ func status([]string) error {
 
 // guard prints "watch" when this boot is a trial.
 func guard([]string) error {
+	if s, err := (store{}).Load(); err != nil || s.Phase != engine.Trial {
+		return err
+	}
 	e, done, err := newEngine()
 	if err != nil {
 		return err
@@ -384,6 +394,7 @@ func healthy(baseline string) string {
 }
 
 func watch([]string) error {
+	defer stayAwake()()
 	s, err := store{}.Load()
 	if err != nil {
 		return err
@@ -405,25 +416,51 @@ func watch([]string) error {
 	return nil
 }
 
+// daemon works between 02:00 and 05:00, while the phone is charging and not in use, and sleeps the rest of the day.
 func daemon([]string) error {
-	for ; ; time.Sleep(30 * time.Minute) {
-		c, err := loadConfig()
+	const retry = 15 * time.Minute
+	for {
+		sleep := stayAwake()
+		wait, err := untilNight()
 		if err != nil {
-			log.Print(err)
-			continue
+			return err
 		}
-		if !c.Metered && metered() {
-			continue
-		}
-		if err := locked(func() error { return checkOnce(c) }); err != nil {
-			log.Print("check: ", err)
-		}
-		if s, err := (store{}).Load(); err == nil && s.Phase == engine.Staged && c.Restart == "night" && quiet() {
-			if err := apply(nil); err != nil {
-				log.Print("apply: ", err)
+		if wait == 0 {
+			wait = retry
+			if why := busy(); why != "" {
+				log.Print("waiting: ", why)
+			} else if err := night(); err != nil {
+				log.Print(err)
+			} else {
+				wait = nightEnd - nightStart // done until tomorrow
 			}
 		}
+		sleep()
+		if err := sleepWithAlarm(wait); err != nil {
+			return err
+		}
 	}
+}
+
+func night() error {
+	c, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	if metered() {
+		return errors.New("not on Wi-Fi")
+	}
+	if err := locked(func() error { return checkOnce(c) }); err != nil {
+		return err
+	}
+	if s, err := (store{}).Load(); err != nil || s.Phase != engine.Staged || c.Restart != "night" {
+		log.Printf("nothing left to do (release %d installed)", s.Installed)
+		return err
+	}
+	if why := busy(); why != "" {
+		return errors.New("not restarting: " + why)
+	}
+	return apply(nil)
 }
 
 func metered() bool {
@@ -438,21 +475,46 @@ func metered() bool {
 	return true
 }
 
-// quiet is between 02:00 and 05:00, charging, with the screen off and no call.
-func quiet() bool {
-	h, _ := sh("/system/bin/date", "+%H")
-	hour, err := strconv.Atoi(h)
-	if err != nil || hour < 2 || hour >= 5 {
-		return false
+// untilNight is 0 during the night, in the phone's time zone.
+func untilNight() (time.Duration, error) {
+	out, err := sh("/system/bin/date", "+%H:%M:%S")
+	if err != nil {
+		return 0, err
 	}
-	p, _ := sh("/system/bin/dumpsys", "power")
-	r, _ := sh("/system/bin/dumpsys", "telephony.registry")
-	return strings.Contains(p, "mIsPowered=true") && !strings.Contains(p, "mWakefulness=Awake") && !regexp.MustCompile(`mCallState=[12]`).MatchString(r)
+	var h, m, s int
+	if _, err := fmt.Sscanf(out, "%d:%d:%d", &h, &m, &s); err != nil {
+		return 0, err
+	}
+	return nightWait(time.Duration(h)*time.Hour + time.Duration(m)*time.Minute + time.Duration(s)*time.Second), nil
 }
 
+// busy says why the phone must be left alone right now.
+func busy() string {
+	p, _ := sh("/system/bin/dumpsys", "power")
+	r, _ := sh("/system/bin/dumpsys", "telephony.registry")
+	switch {
+	case !strings.Contains(p, "mIsPowered=true"):
+		return "not charging"
+	case strings.Contains(p, "mWakefulness=Awake"):
+		return "the screen is on"
+	case strings.Contains(r, "mCallState=1") || strings.Contains(r, "mCallState=2"):
+		return "in a call"
+	}
+	return ""
+}
+
+// stayAwake holds a kernel wake lock until the returned function runs.
+func stayAwake() func() {
+	os.WriteFile("/sys/power/wake_lock", []byte("hbota"), 0)
+	return func() { os.WriteFile("/sys/power/wake_unlock", []byte("hbota"), 0) }
+}
+
+// notify posts as the shell user: Android accepts notifications from root and then silently drops them.
 func notify(title, text string) {
-	if _, err := sh("/system/bin/cmd", "notification", "post", "-S", "bigtext", "-t", title, "hbota", text); err != nil {
-		log.Print(err)
+	c := exec.Command("/system/bin/cmd", "notification", "post", "-S", "bigtext", "-t", title, "hbota", text)
+	c.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: 2000, Gid: 2000}}
+	if out, err := c.CombinedOutput(); err != nil {
+		log.Printf("notification: %v: %s", err, out)
 	}
 }
 

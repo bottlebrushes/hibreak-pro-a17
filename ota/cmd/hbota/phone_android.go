@@ -511,7 +511,7 @@ func stayAwake() func() {
 
 // notify posts as the shell user: Android accepts notifications from root and then silently drops them.
 func notify(title, text string) {
-	c := exec.Command("/system/bin/cmd", "notification", "post", "-S", "bigtext", "-t", title, "hbota", text)
+	c := exec.Command("/system/bin/cmd", "notification", "post", "-S", "bigtext", "--bigtext", text, "-t", title, "hbota", text)
 	c.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: 2000, Gid: 2000}}
 	if out, err := c.CombinedOutput(); err != nil {
 		log.Printf("notification: %v: %s", err, out)

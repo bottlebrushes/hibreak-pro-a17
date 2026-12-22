@@ -1,0 +1,6 @@
+id=hbota
+name=HiBreak updates
+version=v0.1.0
+versionCode=1
+author=bottlebrushes
+description=Installs signed system and app updates. Action: restart into a prepared update, or check now.

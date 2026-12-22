@@ -77,7 +77,6 @@ public class ShadeService extends AccessibilityService implements NotifService.L
     private String torchId;
     private int statusBarH, navBarH, screenW, screenH;
     private LockScreen lock;
-    private VolumePanel volume;
 
     // ---------------------------------------------------------------- lifecycle
 
@@ -137,7 +136,6 @@ public class ShadeService extends AccessibilityService implements NotifService.L
         setupTorch();
         applyShadeMode();
         lock = new LockScreen(this, wm, (sbn, open, grouped) -> card(sbn, open || lockExpanded.contains(sbn.getKey()), grouped ? CARD_LOCK_GROUP : CARD_LOCK));
-        volume = new VolumePanel(this, wm, () -> einkClean(80));
         // service (re)started while the phone is already locked: cover the stock keyguard right away
         main.postDelayed(() -> {
             android.app.KeyguardManager km = getSystemService(android.app.KeyguardManager.class);
@@ -203,7 +201,6 @@ public class ShadeService extends AccessibilityService implements NotifService.L
         instance = null;
         PlatformControls.setStatusBarDisabled(this, false);
         removeAll();
-        if (volume != null) volume.hide();
         NotifService.listener = null;
         main.removeCallbacks(renderLockPage);
         LockPageProvider.file(this).delete(); // no stale page for the dream while the shade isn't running
@@ -315,7 +312,6 @@ public class ShadeService extends AccessibilityService implements NotifService.L
         if (lock == null) return;
         main.removeCallbacks(preCapture);
         closePanel(false); hideBanner();
-        if (volume != null) volume.hide();
         measureBars();
         lock.showIfLocked(screenW, screenH);
     }
@@ -356,11 +352,6 @@ public class ShadeService extends AccessibilityService implements NotifService.L
         screenH = m.getBounds().height();
         statusBarH = Math.max(in.top, Ui.dp(this, 24));
         navBarH = in.bottom;
-    }
-
-    /** Volume keys (the service asks for key filtering): the e-ink volume panel takes them unless it's switched off. */
-    @Override protected boolean onKeyEvent(KeyEvent e) {
-        return volume != null && volume.onKeyEvent(e);
     }
 
     private void removeAll() {

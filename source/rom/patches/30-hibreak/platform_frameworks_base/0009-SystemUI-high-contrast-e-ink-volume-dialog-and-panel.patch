@@ -1,0 +1,536 @@
+From 6fe672e997a41fc25dace3276b30889093bbe411 Mon Sep 17 00:00:00 2001
+From: HiBreak Pro A17 <hibreak-pro-a17@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 01:04:22 +0100
+Subject: [PATCH] SystemUI: high-contrast e-ink volume dialog and panel
+
+In light mode, style the standard Android 17 volume dialog and expanded
+volume panel with pure white surfaces, crisp 1.5dp black outlines, pure
+black active tracks/thumbs/selected ringer buttons, and pure white icons
+on black so the stock volume rocker is sharp on e-ink displays.
+---
+ .../colors/src/api/SystemUISliderColors.kt    | 27 +++++-
+ packages/SystemUI/res/values/colors.xml       |  2 +-
+ .../VolumeDialogCaptionsButtonViewBinder.kt   | 24 +++--
+ .../ui/binder/VolumeDialogRingerViewBinder.kt | 53 ++++++++++-
+ .../ui/viewmodel/RingerButtonUiModel.kt       | 25 ++++-
+ .../VolumeDialogSettingsButtonViewBinder.kt   |  9 ++
+ .../ui/VolumeDialogSliderViewBinder.kt        | 17 +++-
+ .../ui/VolumeDialogSlidersViewBinder.kt       | 22 ++++-
+ .../ui/compose/VolumeDialogSliderTrack.kt     | 92 +++++++++++++++++++
+ 9 files changed, 248 insertions(+), 23 deletions(-)
+
+diff --git a/packages/SystemUI/pods/common/shared/colors/src/api/SystemUISliderColors.kt b/packages/SystemUI/pods/common/shared/colors/src/api/SystemUISliderColors.kt
+index 06c170df6..b697671a1 100644
+--- a/packages/SystemUI/pods/common/shared/colors/src/api/SystemUISliderColors.kt
++++ b/packages/SystemUI/pods/common/shared/colors/src/api/SystemUISliderColors.kt
+@@ -20,16 +20,33 @@ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.SliderColors
+ import androidx.compose.material3.SliderDefaults
+ import androidx.compose.runtime.Composable
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.luminance
+ import com.android.compose.theme.LocalAndroidColorScheme
+ 
+ public object SystemUISliderColors {
+     public val Defaults: SliderColors
+         @Composable
+         get() =
+-            SliderDefaults.colors()
+-                .copy(
+-                    inactiveTrackColor = LocalAndroidColorScheme.current.surfaceEffect1,
+-                    activeTickColor = MaterialTheme.colorScheme.onPrimary,
+-                    inactiveTickColor = MaterialTheme.colorScheme.onSurface,
++            if (MaterialTheme.colorScheme.surface.luminance() >= 0.5f) {
++                SliderDefaults.colors(
++                    thumbColor = Color.Black,
++                    activeTrackColor = Color.Black,
++                    activeTickColor = Color.White,
++                    inactiveTrackColor = Color.White,
++                    inactiveTickColor = Color.Black,
++                    disabledThumbColor = Color(0xFF555555),
++                    disabledActiveTrackColor = Color(0xFF555555),
++                    disabledActiveTickColor = Color.White,
++                    disabledInactiveTrackColor = Color.White,
++                    disabledInactiveTickColor = Color(0xFF555555),
+                 )
++            } else {
++                SliderDefaults.colors()
++                    .copy(
++                        inactiveTrackColor = LocalAndroidColorScheme.current.surfaceEffect1,
++                        activeTickColor = MaterialTheme.colorScheme.onPrimary,
++                        inactiveTickColor = MaterialTheme.colorScheme.onSurface,
++                    )
++            }
+ }
+diff --git a/packages/SystemUI/res/values/colors.xml b/packages/SystemUI/res/values/colors.xml
+index 7e6b40424..390b1123b 100644
+--- a/packages/SystemUI/res/values/colors.xml
++++ b/packages/SystemUI/res/values/colors.xml
+@@ -206,7 +206,7 @@
+     <color name="volume_dialog_background_color">@android:color/transparent</color>
+     <color name="volume_dialog_background_color_above_blur">@android:color/transparent</color>
+     <color name="volume_dialog_view_background_blur">@color/customColorSurfaceEffect0</color>
+-    <color name="volume_dialog_view_background_blur_fallback">@android:color/system_accent1_200</color>
++    <color name="volume_dialog_view_background_blur_fallback">@android:color/white</color>
+ 
+     <!-- media -->
+     <color name="media_seamless_border">?android:attr/colorAccent</color>
+diff --git a/packages/SystemUI/src/com/android/systemui/volume/dialog/captions/ui/binder/VolumeDialogCaptionsButtonViewBinder.kt b/packages/SystemUI/src/com/android/systemui/volume/dialog/captions/ui/binder/VolumeDialogCaptionsButtonViewBinder.kt
+index b98583391..fd8607645 100644
+--- a/packages/SystemUI/src/com/android/systemui/volume/dialog/captions/ui/binder/VolumeDialogCaptionsButtonViewBinder.kt
++++ b/packages/SystemUI/src/com/android/systemui/volume/dialog/captions/ui/binder/VolumeDialogCaptionsButtonViewBinder.kt
+@@ -17,6 +17,7 @@
+ package com.android.systemui.volume.dialog.captions.ui.binder
+ 
+ import android.content.res.ColorStateList
++import android.content.res.Configuration
+ import android.graphics.Color
+ import android.graphics.drawable.ColorDrawable
+ import android.graphics.drawable.Drawable
+@@ -105,19 +106,28 @@ constructor(
+                         }
+                     )
+ 
++                    val isLight =
++                        (captionsButton.context.resources.configuration.uiMode and
++                            Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES
+                     setColorFilter(
+-                        captionsButton.context.getColor(
+-                            if (isEnabled) {
+-                                com.android.internal.R.color.materialColorOnPrimary
+-                            } else {
+-                                com.android.internal.R.color.materialColorOnSurface
+-                            }
+-                        )
++                        if (isLight) {
++                            if (isEnabled) Color.WHITE else Color.BLACK
++                        } else {
++                            captionsButton.context.getColor(
++                                if (isEnabled) {
++                                    com.android.internal.R.color.materialColorOnPrimary
++                                } else {
++                                    com.android.internal.R.color.materialColorOnSurface
++                                }
++                            )
++                        }
+                     )
+ 
+                     if (isEnabled && selectionShape != null) {
+                         if (gradientEnabled) {
+                             applyGradient(selectionShape, gradientColors)
++                        } else if (isLight) {
++                            selectionShape.setColor(Color.BLACK)
+                         } else {
+                             originalSelectionFill?.restore(selectionShape)
+                         }
+diff --git a/packages/SystemUI/src/com/android/systemui/volume/dialog/ringer/ui/binder/VolumeDialogRingerViewBinder.kt b/packages/SystemUI/src/com/android/systemui/volume/dialog/ringer/ui/binder/VolumeDialogRingerViewBinder.kt
+index 24a2f5ef7..c84ec5b76 100644
+--- a/packages/SystemUI/src/com/android/systemui/volume/dialog/ringer/ui/binder/VolumeDialogRingerViewBinder.kt
++++ b/packages/SystemUI/src/com/android/systemui/volume/dialog/ringer/ui/binder/VolumeDialogRingerViewBinder.kt
+@@ -19,6 +19,7 @@ package com.android.systemui.volume.dialog.ringer.ui.binder
+ import android.animation.ArgbEvaluator
+ import android.content.res.ColorStateList
+ import android.content.res.Configuration
++import android.graphics.Color
+ import android.graphics.drawable.Drawable
+ import android.graphics.drawable.GradientDrawable
+ import android.graphics.drawable.InsetDrawable
+@@ -344,6 +345,11 @@ constructor(
+                                     R.drawable.volume_dialog_background_horizontal
+                                 )
+                             }
++                            volumeDialogBackgroundView.background =
++                                volumeDialogBackgroundView.background.mutate()
++                            (volumeDialogBackgroundView.background as? GradientDrawable)?.let {
++                                volumeDialogBackgroundView.applyEinkCardOutline(it)
++                            }
+                         }
+                     }
+                 }
+@@ -363,12 +369,14 @@ constructor(
+                     0
+                 }
+             )
+-            (layers.getDrawable(1) as GradientDrawable).setColor(
++            val surfaceDrawable = layers.getDrawable(1) as GradientDrawable
++            surfaceDrawable.setColor(
+                 context.getColor(
+                     if (supported) R.color.volume_dialog_view_background_blur
+                     else R.color.volume_dialog_view_background_blur_fallback
+                 )
+             )
++            applyEinkCardOutline(surfaceDrawable)
+         }
+     }
+ 
+@@ -537,19 +545,44 @@ constructor(
+             } else {
+                 ringerContentDesc
+             }
++        val lightMode = isLightMode()
+         if (isSelected && !isAnimated) {
+             setBackgroundResource(R.drawable.volume_drawer_selection_bg)
+             imageTintList =
+-                ColorStateList.valueOf(context.getColor(internalR.color.materialColorOnPrimary))
++                ColorStateList.valueOf(
++                    if (lightMode) {
++                        Color.WHITE
++                    } else {
++                        context.getColor(internalR.color.materialColorOnPrimary)
++                    }
++                )
+             background = background.mutate()
++            if (lightMode) {
++                backgroundShape().apply {
++                    setColor(Color.BLACK)
++                    setStroke(0, 0)
++                }
++            }
+             if (gradientEnabled) {
+                 applyGradientSelectionBackground(this, gradientColors)
+             }
+         } else if (!isAnimated) {
+             setBackgroundResource(R.drawable.volume_ringer_item_bg)
+             imageTintList =
+-                ColorStateList.valueOf(context.getColor(internalR.color.materialColorOnSurface))
++                ColorStateList.valueOf(
++                    if (lightMode) {
++                        Color.BLACK
++                    } else {
++                        context.getColor(internalR.color.materialColorOnSurface)
++                    }
++                )
+             background = background.mutate()
++            if (lightMode) {
++                backgroundShape().apply {
++                    setColor(Color.WHITE)
++                    setStroke(einkStrokePx(), Color.BLACK)
++                }
++            }
+         }
+         setOnClickListener {
+             viewModel.onRingerButtonClicked(buttonViewModel.ringerMode, isSelected)
+@@ -676,9 +709,23 @@ constructor(
+             setIsBlurSupported(windowRootViewBlurInteractor.isBlurCurrentlySupported.value)
+         } else {
+             background = background.mutate()
++            (background as? GradientDrawable)?.let { applyEinkCardOutline(it) }
+         }
+     }
+ 
++    private fun View.isLightMode(): Boolean =
++        (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) !=
++            Configuration.UI_MODE_NIGHT_YES
++
++    private fun View.einkStrokePx(): Int =
++        (1.5f * context.resources.displayMetrics.density + 0.5f).toInt().coerceAtLeast(1)
++
++    private fun View.applyEinkCardOutline(gd: GradientDrawable) {
++        if (!isLightMode()) return
++        gd.setColor(Color.WHITE)
++        gd.setStroke(einkStrokePx(), Color.BLACK)
++    }
++
+     companion object {
+         private const val TAG = "VolumeDialogRingerViewBinder"
+     }
+diff --git a/packages/SystemUI/src/com/android/systemui/volume/dialog/ringer/ui/viewmodel/RingerButtonUiModel.kt b/packages/SystemUI/src/com/android/systemui/volume/dialog/ringer/ui/viewmodel/RingerButtonUiModel.kt
+index 832f1c347..23f793db0 100644
+--- a/packages/SystemUI/src/com/android/systemui/volume/dialog/ringer/ui/viewmodel/RingerButtonUiModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/volume/dialog/ringer/ui/viewmodel/RingerButtonUiModel.kt
+@@ -17,6 +17,8 @@
+ package com.android.systemui.volume.dialog.ringer.ui.viewmodel
+ 
+ import android.content.Context
++import android.content.res.Configuration
++import android.graphics.Color
+ import com.android.internal.R as internalR
+ import com.android.settingslib.Utils
+ import com.android.systemui.res.R
+@@ -29,20 +31,33 @@ data class RingerButtonUiModel(
+     val cornerRadius: Int,
+ ) {
+     companion object {
++        private fun isLightMode(context: Context): Boolean =
++            (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) !=
++                Configuration.UI_MODE_NIGHT_YES
++
+         fun getUnselectedButton(context: Context): RingerButtonUiModel {
++            val light = isLightMode(context)
+             return RingerButtonUiModel(
+-                tintColor = context.getColor(internalR.color.materialColorOnSurface),
+-                backgroundColor = context.getColor(
+-                    internalR.color.materialColorSurfaceContainerHighest),
++                tintColor =
++                    if (light) Color.BLACK else context.getColor(internalR.color.materialColorOnSurface),
++                backgroundColor =
++                    if (light) {
++                        Color.WHITE
++                    } else {
++                        context.getColor(internalR.color.materialColorSurfaceContainerHighest)
++                    },
+                 cornerRadius = context.resources.getDimensionPixelSize(
+                     R.dimen.volume_dialog_background_square_corner_radius),
+             )
+         }
+ 
+         fun getSelectedButton(context: Context): RingerButtonUiModel {
++            val light = isLightMode(context)
+             return RingerButtonUiModel(
+-                tintColor = context.getColor(internalR.color.materialColorOnPrimary),
+-                backgroundColor = context.getColor(internalR.color.materialColorPrimary),
++                tintColor =
++                    if (light) Color.WHITE else context.getColor(internalR.color.materialColorOnPrimary),
++                backgroundColor =
++                    if (light) Color.BLACK else context.getColor(internalR.color.materialColorPrimary),
+                 cornerRadius = context.resources.getDimensionPixelSize(
+                     R.dimen.volume_dialog_ringer_selected_button_background_radius),
+             )
+diff --git a/packages/SystemUI/src/com/android/systemui/volume/dialog/settings/ui/binder/VolumeDialogSettingsButtonViewBinder.kt b/packages/SystemUI/src/com/android/systemui/volume/dialog/settings/ui/binder/VolumeDialogSettingsButtonViewBinder.kt
+index cf9136b4d..d0c9236f6 100644
+--- a/packages/SystemUI/src/com/android/systemui/volume/dialog/settings/ui/binder/VolumeDialogSettingsButtonViewBinder.kt
++++ b/packages/SystemUI/src/com/android/systemui/volume/dialog/settings/ui/binder/VolumeDialogSettingsButtonViewBinder.kt
+@@ -16,6 +16,9 @@
+ 
+ package com.android.systemui.volume.dialog.settings.ui.binder
+ 
++import android.content.res.ColorStateList
++import android.content.res.Configuration
++import android.graphics.Color
+ import android.view.View
+ import android.widget.ImageButton
+ import com.android.app.tracing.coroutines.launchInTraced
+@@ -39,6 +42,12 @@ constructor(
+ 
+     override fun CoroutineScope.bind(view: View) {
+         val button = view.requireViewById<ImageButton>(R.id.volume_dialog_settings)
++        val isLight =
++            (button.context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) !=
++                Configuration.UI_MODE_NIGHT_YES
++        if (isLight) {
++            button.imageTintList = ColorStateList.valueOf(Color.BLACK)
++        }
+         launchTraced("VDSBVB#addTouchableBounds") { dialogViewModel.addTouchableBounds(button) }
+         viewModel.isVisible
+             .onEach { isVisible -> button.visibility = if (isVisible) View.VISIBLE else View.GONE }
+diff --git a/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/VolumeDialogSliderViewBinder.kt b/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/VolumeDialogSliderViewBinder.kt
+index 53f32f45d..ccff5417c 100644
+--- a/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/VolumeDialogSliderViewBinder.kt
++++ b/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/VolumeDialogSliderViewBinder.kt
+@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.remember
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.luminance
+ import androidx.compose.ui.input.pointer.pointerInput
+ import androidx.compose.ui.platform.ComposeView
+ import androidx.compose.ui.platform.LocalContext
+@@ -126,8 +127,22 @@ private fun VolumeDialogSlider(
+     val isGradientEnabled = rememberGradientEnabled(Settings.System.VOLUME_SLIDER_GRADIENT)
+     val gradient: GradientColors? = rememberGradientColors().takeIf { isGradientEnabled }
+ 
++    val isLightTheme = MaterialTheme.colorScheme.surface.luminance() >= 0.5f
+     val baseColors =
+-        if (isVolumeDialogVertical) {
++        if (isLightTheme) {
++            SliderDefaults.colors(
++                thumbColor = Color.Black,
++                activeTrackColor = Color.Black,
++                activeTickColor = Color.White,
++                inactiveTrackColor = Color.White,
++                inactiveTickColor = Color.Black,
++                disabledThumbColor = Color(0xFF555555),
++                disabledActiveTrackColor = Color(0xFF555555),
++                disabledActiveTickColor = Color.White,
++                disabledInactiveTrackColor = Color.White,
++                disabledInactiveTickColor = Color(0xFF555555),
++            )
++        } else if (isVolumeDialogVertical) {
+             SliderDefaults.colors(
+                 activeTickColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                 inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+diff --git a/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/VolumeDialogSlidersViewBinder.kt b/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/VolumeDialogSlidersViewBinder.kt
+index 7322fd8b5..ec0a867fa 100644
+--- a/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/VolumeDialogSlidersViewBinder.kt
++++ b/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/VolumeDialogSlidersViewBinder.kt
+@@ -16,6 +16,8 @@
+ 
+ package com.android.systemui.volume.dialog.sliders.ui
+ 
++import android.content.res.Configuration
++import android.graphics.Color
+ import android.graphics.drawable.Drawable
+ import android.graphics.drawable.GradientDrawable
+ import android.graphics.drawable.LayerDrawable
+@@ -85,6 +87,11 @@ constructor(
+                     val sliderContainer = floatingSlidersContainer.getChildAt(index)
+                     if (viewModel.showBlur) {
+                         sliderContainer.updateBackground()
++                    } else {
++                        sliderContainer.background = sliderContainer.background?.mutate()
++                        (sliderContainer.background as? GradientDrawable)?.let {
++                            sliderContainer.applyEinkCardOutline(it)
++                        }
+                     }
+                     bindSlider(sliderComponent, sliderContainer, arrayOf(sliderContainer))
+                 }
+@@ -129,7 +136,8 @@ constructor(
+                 0
+             }
+         )
+-        (layers.getDrawable(1) as GradientDrawable).setColor(
++        val surfaceDrawable = layers.getDrawable(1) as GradientDrawable
++        surfaceDrawable.setColor(
+             context.getColor(
+                 if (supported) {
+                     R.color.volume_dialog_view_background_blur
+@@ -138,6 +146,18 @@ constructor(
+                 }
+             )
+         )
++        applyEinkCardOutline(surfaceDrawable)
++    }
++
++    private fun View.applyEinkCardOutline(gd: GradientDrawable) {
++        val isLight =
++            (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) !=
++                Configuration.UI_MODE_NIGHT_YES
++        if (!isLight) return
++        val strokePx =
++            (1.5f * context.resources.displayMetrics.density + 0.5f).toInt().coerceAtLeast(1)
++        gd.setColor(Color.WHITE)
++        gd.setStroke(strokePx, Color.BLACK)
+     }
+ 
+     private fun CoroutineScope.bindSlider(
+diff --git a/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/compose/VolumeDialogSliderTrack.kt b/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/compose/VolumeDialogSliderTrack.kt
+index b7a1e1863..a4f47aaf4 100644
+--- a/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/compose/VolumeDialogSliderTrack.kt
++++ b/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/compose/VolumeDialogSliderTrack.kt
+@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material3.ExperimentalMaterial3Api
+ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+ import androidx.compose.material3.LocalContentColor
++import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.SliderColors
+ import androidx.compose.material3.SliderDefaults
+ import androidx.compose.material3.SliderState
+@@ -35,10 +36,16 @@ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.draw.drawWithCache
++import androidx.compose.ui.geometry.CornerRadius
+ import androidx.compose.ui.geometry.Offset
++import androidx.compose.ui.geometry.RoundRect
+ import androidx.compose.ui.geometry.Size
+ import androidx.compose.ui.graphics.Brush
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.Path
++import androidx.compose.ui.graphics.drawscope.Stroke
+ import androidx.compose.ui.graphics.drawscope.clipPath
++import androidx.compose.ui.graphics.luminance
+ import androidx.compose.ui.layout.Layout
+ import androidx.compose.ui.layout.Measurable
+ import androidx.compose.ui.layout.MeasurePolicy
+@@ -77,6 +84,7 @@ fun SliderTrack(
+     gradient: GradientColors? = null,
+ ) {
+     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
++    val isLightTheme = MaterialTheme.colorScheme.surface.luminance() >= 0.5f
+     val measurePolicy =
+         remember(sliderState, isRtl, isVertical, thumbTrackGapSize) {
+             TrackMeasurePolicy(
+@@ -160,6 +168,90 @@ fun SliderTrack(
+                                 }
+                             }
+                         }
++                        .thenIf(isLightTheme) {
++                            Modifier.drawWithCache {
++                                val sw = 1.5.dp.toPx()
++                                val half = sw / 2f
++                                val outerR =
++                                    CornerRadius((trackCornerSize.toPx() - half).coerceAtLeast(0f))
++                                val innerR =
++                                    CornerRadius(
++                                        (trackInsideCornerSize.toPx() - half).coerceAtLeast(0f)
++                                    )
++                                val outlineColor = if (isEnabled) Color.Black else Color(0xFF666666)
++                                val outlinePath = Path()
++                                onDrawWithContent {
++                                    drawContent()
++                                    val gapPx = thumbTrackGapSize.toPx()
++                                    val fraction = sliderState.coercedValueAsFraction
++                                    outlinePath.reset()
++                                    if (isVertical) {
++                                        val top = half
++                                        val bottom =
++                                            (size.height * (1f - fraction) - gapPx - half)
++                                                .coerceIn(0f, size.height - half)
++                                        if (bottom - top > sw) {
++                                            outlinePath.addRoundRect(
++                                                RoundRect(
++                                                    left = half,
++                                                    top = top,
++                                                    right = size.width - half,
++                                                    bottom = bottom,
++                                                    topLeftCornerRadius = outerR,
++                                                    topRightCornerRadius = outerR,
++                                                    bottomRightCornerRadius = innerR,
++                                                    bottomLeftCornerRadius = innerR,
++                                                )
++                                            )
++                                            drawPath(
++                                                path = outlinePath,
++                                                color = outlineColor,
++                                                style = Stroke(width = sw),
++                                            )
++                                        }
++                                    } else {
++                                        val left: Float
++                                        val right: Float
++                                        val leftR: CornerRadius
++                                        val rightR: CornerRadius
++                                        if (isRtl) {
++                                            left = half
++                                            right =
++                                                (size.width * (1f - fraction) - gapPx - half)
++                                                    .coerceIn(0f, size.width - half)
++                                            leftR = outerR
++                                            rightR = innerR
++                                        } else {
++                                            left =
++                                                (size.width * fraction + gapPx + half)
++                                                    .coerceIn(half, size.width)
++                                            right = size.width - half
++                                            leftR = innerR
++                                            rightR = outerR
++                                        }
++                                        if (right - left > sw) {
++                                            outlinePath.addRoundRect(
++                                                RoundRect(
++                                                    left = left,
++                                                    top = half,
++                                                    right = right,
++                                                    bottom = size.height - half,
++                                                    topLeftCornerRadius = leftR,
++                                                    topRightCornerRadius = rightR,
++                                                    bottomRightCornerRadius = rightR,
++                                                    bottomLeftCornerRadius = leftR,
++                                                )
++                                            )
++                                            drawPath(
++                                                path = outlinePath,
++                                                color = outlineColor,
++                                                style = Stroke(width = sw),
++                                            )
++                                        }
++                                    }
++                                }
++                            }
++                        }
+                         .layoutId(Contents.Track),
+             )
+ 
+-- 
+2.43.0
+

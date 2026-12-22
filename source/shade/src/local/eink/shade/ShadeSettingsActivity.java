@@ -32,7 +32,7 @@ public class ShadeSettingsActivity extends Activity {
         SettingsUi.category(list, "Shade");
         boolean customShade = ShadeService.useCustomShade(this);
         SettingsUi.row(list, "Use custom e-ink shade",
-                "Off = high-contrast stock Android shade (recommended on updated ROM). Lock screen and volume panel stay active either way.",
+                "Off = high-contrast stock Android shade (recommended on updated ROM). Lock screen stays active either way.",
                 SettingsUi.pill(this, customShade), v -> {
                     p.edit().putBoolean(ShadeService.PREF_CUSTOM_SHADE, !customShade).apply();
                     sendBroadcast(new Intent(ShadeService.ACTION_SHADE_MODE_CHANGED));
@@ -49,15 +49,6 @@ public class ShadeSettingsActivity extends Activity {
 
         SettingsUi.category(list, "Notifications");
         toggle("expand_default", false, "Expand notifications", "Open long notifications fully by default");
-
-        SettingsUi.category(list, "Volume");
-        toggle(VolumePanel.PREF_ON, true, "E-ink volume panel", "Large black-and-white volume bars instead of the stock pop-up. Off = stock");
-        if (p.getBoolean(VolumePanel.PREF_ON, true)) {
-            String[] kn = {"Media", "Ringer"}, kv = {"media", "ring"};
-            int ks = "ring".equals(p.getString(VolumePanel.PREF_KEYS, "media")) ? 1 : 0;
-            SettingsUi.row(list, "Volume keys change", "While music plays the keys always change media", SettingsUi.chevron(this, kn[ks]),
-                    v -> SettingsUi.choose(this, "Volume keys change", kn, ks, k -> { p.edit().putString(VolumePanel.PREF_KEYS, kv[k]).apply(); render(); }));
-        }
 
         SettingsUi.category(list, "Quick settings order");
         List<String> order = new ArrayList<>(Arrays.asList(ShadeService.tileOrder(this)));

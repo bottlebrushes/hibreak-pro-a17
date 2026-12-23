@@ -19,11 +19,12 @@ import (
 
 const services = "enabled_accessibility_services"
 
+// installedVersion returns -1 if pkg is not installed; 0 is a valid version code.
 func installedVersion(pkg string) int64 {
 	s, _ := sh("/system/bin/pm", "list", "packages", "--show-versioncode", pkg)
 	m := regexp.MustCompile(`(?m)^package:` + regexp.QuoteMeta(pkg) + ` versionCode:(\d+)`).FindStringSubmatch(s)
 	if m == nil {
-		return 0
+		return -1
 	}
 	n, _ := strconv.ParseInt(m[1], 10, 64)
 	return n
@@ -52,7 +53,7 @@ func installApps(c *feed.Client, m *feed.Manifest) error {
 		if have >= a.VersionCode {
 			continue
 		}
-		if have == 0 {
+		if have < 0 {
 			return fmt.Errorf("%s is not installed", a.Package)
 		}
 		apk, err := c.APK(a)

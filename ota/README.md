@@ -2,7 +2,7 @@
 
 `hbota` installs signed system and app updates on a rooted HiBreak Pro (B651) without a computer.
 
-**Status: not yet run on a phone.** The install logic has only been rehearsed on image files (see Tests).
+**Status:** app updates work on a phone. System updates have only been rehearsed on image files (see Tests).
 
 ## How a system update works
 

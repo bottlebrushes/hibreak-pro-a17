@@ -1116,7 +1116,7 @@ public class ShadeService extends AccessibilityService implements NotifService.L
                 Settings.System.putInt(getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, t.active ? 0 : 1);
                 break;
             case "flashlight":
-                try { getSystemService(CameraManager.class).setTorchMode(torchId, !torchOn); } catch (Exception ignored) {}
+                toggleTorch();
                 break;
             case "airplane": PlatformControls.setAirplaneMode(this, !t.active); break;
             case "hotspot": onTileLongClick(t); return;
@@ -1158,6 +1158,12 @@ public class ShadeService extends AccessibilityService implements NotifService.L
         launch(new Intent(action));
     }
 
+    boolean hasTorch() { return torchId != null; }
+    boolean torchOn() { return torchOn; }
+    void toggleTorch() {
+        try { getSystemService(CameraManager.class).setTorchMode(torchId, !torchOn); } catch (Exception ignored) {}
+    }
+
     private void setupTorch() {
         CameraManager cm = getSystemService(CameraManager.class);
         try {
@@ -1167,7 +1173,9 @@ public class ShadeService extends AccessibilityService implements NotifService.L
             }
             cm.registerTorchCallback(new CameraManager.TorchCallback() {
                 @Override public void onTorchModeChanged(String id, boolean enabled) {
-                    if (id.equals(torchId)) torchOn = enabled;
+                    if (!id.equals(torchId)) return;
+                    torchOn = enabled;
+                    if (lock != null) lock.torchChanged();
                 }
             }, main);
         } catch (Exception ignored) {}
@@ -1521,6 +1529,23 @@ public class ShadeService extends AccessibilityService implements NotifService.L
         if (ri != null) lock.runAfterUnlock(() -> openReply(sbn, a, ri));
         else if (a.actionIntent.isActivity() || a.isAuthenticationRequired()) lock.runAfterUnlock(() -> send(a.actionIntent));
         else send(a.actionIntent);
+    }
+
+    boolean anyExpandable(List<StatusBarNotification> l) {
+        for (StatusBarNotification s : l) if (isExpandable(s.getNotification())) return true;
+        return false;
+    }
+
+    boolean allExpanded(List<StatusBarNotification> l) {
+        for (StatusBarNotification s : l) if (isExpandable(s.getNotification()) && !lockExpanded.contains(s.getKey())) return false;
+        return true;
+    }
+
+    void expandAll(List<StatusBarNotification> l, boolean open) {
+        for (StatusBarNotification s : l) {
+            if (!open) lockExpanded.remove(s.getKey());
+            else if (isExpandable(s.getNotification())) lockExpanded.add(s.getKey());
+        }
     }
 
     /** A lock-screen notification in Android's own layout; our plain card if the app's layout can't be shown. */

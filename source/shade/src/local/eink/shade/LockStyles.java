@@ -34,7 +34,7 @@ final class LockStyles {
             "A public-domain painting from the Art Institute of Chicago, new each time you lock. Double-tap for another.",
             "A word and its meaning. Double-tap for the next word.",
             "A short poem. Double-tap for another.",
-            "A page of your book. Tap the right or left side, or press an e-ink button, to turn the page.",
+            "A page of your book. Tap the right or left side, or press an e-ink button, to turn the page. The corner button fills the screen.",
             "A large clock with your next alarm. Double-tap to turn it sideways.",
             "Your to-dos and today's unfinished habits from Loop.",
             "Keeps whatever was on screen when you locked the phone.",
@@ -92,6 +92,57 @@ final class LockStyles {
     static String notifs(Context c) { return prefs(c).getString("lock_notifs", "cards"); }   // cards | icons | hidden
     static String unlock(Context c) { return prefs(c).getString("lock_unlock", "both"); }    // slide | longpress | both
     static boolean musicCover(Context c) { return prefs(c).getBoolean("lock_music_cover", true); }
+
+    // ---------------------------------------------------------------- corner shortcuts: flashlight | camera | book | none | app:<package>
+
+    static String corner(Context c, String key) {
+        return prefs(c).getString(key, key.equals("lock_corner_left") ? "flashlight" : "camera");
+    }
+
+    static String cornerName(Context c, String what) {
+        switch (what) {
+            case "flashlight": return "Flashlight";
+            case "camera": return "Camera";
+            case "book": return "Reading page";
+            case "none": return "Nothing";
+            default:
+                android.content.pm.PackageManager pm = c.getPackageManager();
+                try { return pm.getApplicationLabel(pm.getApplicationInfo(what.substring(4), 0)).toString(); }
+                catch (android.content.pm.PackageManager.NameNotFoundException e) { return "Removed app"; }
+        }
+    }
+
+    /** One-colour icon to tint, or null for an empty corner. Apps without a one-colour icon get a general one. */
+    static android.graphics.drawable.Drawable cornerIcon(Context c, String what) {
+        switch (what) {
+            case "flashlight": return c.getDrawable(R.drawable.i_flashlight).mutate();
+            case "camera": return c.getDrawable(R.drawable.i_camera).mutate();
+            case "book": return c.getDrawable(R.drawable.i_book).mutate();
+            case "none": return null;
+            default:
+                try {
+                    android.graphics.drawable.Drawable d = c.getPackageManager().getApplicationIcon(what.substring(4));
+                    if (d instanceof android.graphics.drawable.AdaptiveIconDrawable) {
+                        android.graphics.drawable.Drawable mono = ((android.graphics.drawable.AdaptiveIconDrawable) d).getMonochrome();
+                        // the outer third of an adaptive icon's layers is only there to be cropped
+                        if (mono != null) return new android.graphics.drawable.InsetDrawable(mono.mutate(), -0.4f);
+                    }
+                    return c.getDrawable(R.drawable.i_manage).mutate();
+                } catch (android.content.pm.PackageManager.NameNotFoundException e) { return null; }
+        }
+    }
+
+    static android.content.Intent cornerIntent(Context c, String what) {
+        android.content.pm.PackageManager pm = c.getPackageManager();
+        if (!what.equals("camera")) return pm.getLaunchIntentForPackage(what.substring(4));
+        // the app that takes pictures from the stock lock screen; other apps can also answer the plain camera intent
+        android.content.pm.ResolveInfo r = pm.resolveActivity(
+                new android.content.Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE),
+                android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+        android.content.Intent i = r == null ? null : pm.getLaunchIntentForPackage(r.activityInfo.packageName);
+        return i != null ? i : new android.content.Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA);
+    }
+
     static boolean todoHabits(Context c) { return prefs(c).getBoolean("lock_todo_habits", true); }
 
     static File pictureFile(Context c) {
@@ -106,7 +157,7 @@ final class LockStyles {
     static boolean pinned(Context c) { return prefs(c).getBoolean("lock_pinned", false) && pinnedFile(c).canRead(); }
     static void unpin(Context c) { prefs(c).edit().putBoolean("lock_pinned", false).apply(); pinnedFile(c).delete(); }
 
-    // ---------------------------------------------------------------- reading (a plain-text book; position kept across locks)
+    // ---------------------------------------------------------------- reading (kept as plain text; position kept across locks)
 
     static final String BOOK_FILE = "/sdcard/lockscreen_book.txt";
     static final String BUILT_IN_BOOK_TITLE = "A Tale of Two Cities (opening)";
@@ -121,7 +172,7 @@ final class LockStyles {
             + "There were a king with a large jaw and a queen with a plain face, on the throne of England; there were a king "
             + "with a large jaw and a queen with a fair face, on the throne of France. In both countries it was clearer than "
             + "crystal to the lords of the State preserves of loaves and fishes, that things in general were settled for ever.\n\n"
-            + "\u2014\n\nThis is a short built-in sample. Choose your own book (a .txt file) in Lock screen settings, "
+            + "\u2014\n\nThis is a short built-in sample. Choose your own book (.epub or .txt) in Lock screen settings, "
             + "or copy one to " + BOOK_FILE + ".";
 
     /** The chosen book (settings copy), else the user's file on the sdcard, else null for the built-in sample. */

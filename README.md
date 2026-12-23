@@ -41,6 +41,8 @@ messages. The painting is a public-domain work fetched from the Art Institute of
   (up to 15 tiles), front light section (Cool/Warm, Auto = adaptive brightness, Day/Read/Evening/Bedtime presets),
   notifications as cards, an e-ink volume panel, a lock screen with several styles (painting, clock, words, poetry,
   book, alarm clock, to-do, wallpaper…) and its own PIN pad, and a pre-rendered page for the sleep screen.
+  The book style reads EPUB and text files and can fill the screen. Two corner shortcuts (press and hold) open the
+  flashlight, the camera, the book or any app.
 - **Sleep picture**: the HiBreakBreak sleep dream shows the lock page / a picture while the screen is off.
 - **Loop Habit Tracker, black and white** (a re-skin of [Loop](https://github.com/iSoron/uhabits) 2.3.2) whose habits
   the shade and lock screen can show.

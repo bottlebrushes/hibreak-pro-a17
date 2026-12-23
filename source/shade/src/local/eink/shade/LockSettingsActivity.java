@@ -111,7 +111,8 @@ public class LockSettingsActivity extends Activity {
             String text = LockStyles.bookText(this);
             int pct = text.isEmpty() ? 0 : Math.round(100f * Math.min(p.getInt("lock_book_pos", 0), text.length()) / text.length());
             SettingsUi.row(list, "Book", LockStyles.bookTitle(this) + "  \u00B7  " + pct + "% read", SettingsUi.chevron(this, "Choose"), v -> {
-                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain");
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                        .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/epub+zip", "text/plain", "application/octet-stream"});
                 startActivityForResult(i, PICK_BOOK);
             });
             File own = LockStyles.dpFile(this, "book.txt");
@@ -138,6 +139,12 @@ public class LockSettingsActivity extends Activity {
             boolean showN = !LockStyles.notifs(this).equals("hidden");
             SettingsUi.row(list, "Lock screen notifications", showN ? "Shown; tap to expand" : "Hidden", SettingsUi.pill(this, showN),
                     v -> { p.edit().putString("lock_notifs", showN ? "hidden" : "cards").apply(); previews.clear(); render(); });
+        }
+
+        if (!cur.equals("blank")) {
+            SettingsUi.category(list, "Corner shortcuts");
+            corner("lock_corner_left", "Bottom left");
+            corner("lock_corner_right", "Bottom right");
         }
 
         SettingsUi.category(list, "Unlock");
@@ -230,6 +237,37 @@ public class LockSettingsActivity extends Activity {
         render();
     }
 
+    private void corner(String key, String title) {
+        String now = LockStyles.corner(this, key);
+        SettingsUi.row(list, title, "Press and hold on the lock screen", SettingsUi.chevron(this, LockStyles.cornerName(this, now)), v -> {
+            String[] ids = {"flashlight", "camera", "book", "app", "none"};
+            String[] names = {"Flashlight", "Camera", "Reading page", "Open an app\u2026", "Nothing"};
+            int sel = java.util.Arrays.asList(ids).indexOf(now.startsWith("app:") ? "app" : now);
+            SettingsUi.choose(this, title, names, sel, k -> {
+                if (ids[k].equals("app")) chooseApp(key, now); else setCorner(key, ids[k]);
+            });
+        });
+    }
+
+    private void chooseApp(String key, String now) {
+        android.content.pm.PackageManager pm = getPackageManager();
+        java.util.TreeMap<String, String> apps = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for (android.content.pm.ResolveInfo r : pm.queryIntentActivities(
+                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)) {
+            String pkg = r.activityInfo.packageName;
+            if (!apps.containsValue(pkg)) apps.put(r.activityInfo.applicationInfo.loadLabel(pm).toString(), pkg);
+        }
+        String[] names = apps.keySet().toArray(new String[0]), pkgs = apps.values().toArray(new String[0]);
+        int sel = now.startsWith("app:") ? java.util.Arrays.asList(pkgs).indexOf(now.substring(4)) : -1;
+        SettingsUi.choose(this, "Open an app", names, sel, k -> setCorner(key, "app:" + pkgs[k]));
+    }
+
+    private void setCorner(String key, String what) {
+        p.edit().putString(key, what).apply();
+        previews.clear();
+        render();
+    }
+
     private void toggle(String key, boolean def, String title, String summary) {
         boolean on = p.getBoolean(key, def);
         SettingsUi.row(list, title, summary, SettingsUi.pill(this, on), v -> { p.edit().putBoolean(key, !on).apply(); previews.clear(); render(); });
@@ -255,27 +293,43 @@ public class LockSettingsActivity extends Activity {
         }).start();
     }
 
-    /** Copy the chosen .txt into the app (the picker's permission doesn't outlive the activity) and remember its name. */
+    /** Copy the chosen book into the app as plain text (the picker's permission doesn't outlive the activity) with its name. */
     private void saveBook(Uri u) {
         String name = "Your book";
         try (android.database.Cursor c = getContentResolver().query(u, new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
-            if (c != null && c.moveToFirst() && c.getString(0) != null) name = c.getString(0).replaceFirst("(?i)\\.txt$", "");
+            if (c != null && c.moveToFirst() && c.getString(0) != null) name = c.getString(0).replaceFirst("(?i)\\.(txt|epub)$", "");
         } catch (Exception ignored) {}
-        final String title = name;
+        final String fileName = name;
         new Thread(() -> {
+            String title = fileName;
             File out = LockStyles.dpFile(this, "book.txt"), tmp = new File(LockStyles.dpCtx(this).getFilesDir(), "book.txt.tmp");
             try (InputStream in = getContentResolver().openInputStream(u); FileOutputStream o = new FileOutputStream(tmp)) {
                 byte[] buf = new byte[65536];
                 long total = 0;
                 for (int n; (n = in.read(buf)) > 0; ) {
                     total += n;
-                    if (total > 32L << 20) throw new java.io.IOException("too big"); // 32 MB of text is far more than a book
+                    if (total > 200L << 20) throw new java.io.IOException("This file is too big");
                     o.write(buf, 0, n);
                 }
-            } catch (Exception e) { tmp.delete(); runOnUiThread(this::render); return; }
-            tmp.renameTo(out);
+            } catch (Exception e) { bookFailed(tmp, e); return; }
+            try {
+                if (BookImport.isZip(tmp)) {
+                    BookImport.Book b = BookImport.epub(tmp);
+                    java.nio.file.Files.write(tmp.toPath(), b.text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    if (!b.title.isEmpty()) title = b.title;
+                }
+                if (tmp.length() > 32L << 20) throw new java.io.IOException("This book is too long"); // far more text than any book
+                if (!tmp.renameTo(out)) throw new java.io.IOException("The book couldn't be saved");
+            } catch (Exception e) { bookFailed(tmp, e); return; }
             p.edit().putString("lock_book_title", title).apply();
             runOnUiThread(() -> { previews.clear(); render(); });
         }).start();
+    }
+
+    private void bookFailed(File tmp, Exception e) {
+        tmp.delete();
+        android.util.Log.w("EinkLock", "book import", e);
+        String why = e instanceof java.io.IOException && e.getMessage() != null ? e.getMessage() : "This book couldn't be read";
+        runOnUiThread(() -> { android.widget.Toast.makeText(this, why, android.widget.Toast.LENGTH_LONG).show(); render(); });
     }
 }

@@ -1,6 +1,5 @@
 package local.eink.shade;
 
-import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.app.KeyguardManager;
 import android.app.Notification;
@@ -44,7 +43,7 @@ final class LockScreen {
     static final String USER_PICTURE = "/sdcard/Pictures/lockscreen.png";
     static final String MODE_FILE = "/sdcard/lockscreen_mode.txt";          // legacy; migrated into LockStyles prefs
 
-    private final AccessibilityService svc;
+    private final ShadeService svc;
     private final WindowManager wm;
     private final CardFactory cards;
     private FrameLayout root;
@@ -55,7 +54,7 @@ final class LockScreen {
     private boolean wakeLightSent;
     private int notifPage;
 
-    LockScreen(AccessibilityService svc, WindowManager wm, CardFactory cards) {
+    LockScreen(ShadeService svc, WindowManager wm, CardFactory cards) {
         this.svc = svc; this.wm = wm; this.cards = cards;
     }
 
@@ -103,7 +102,7 @@ final class LockScreen {
     android.graphics.Bitmap renderPreview(String st, int w, int h) {
         if (root != null) return null;
         android.media.session.MediaController m = music;
-        music = null;
+        music = null; reading = false;
         style = st; width = w; height = h; rotated = false;
         root = new FrameLayout(svc);
         root.setBackgroundColor(Ui.PAPER);
@@ -137,7 +136,7 @@ final class LockScreen {
     }
 
     void hide() {
-        pinPad = null; pin.setLength(0); unlocking = false; wakeLightSent = false;
+        pinPad = null; pin.setLength(0); unlocking = false; wakeLightSent = false; reading = false;
         if (root == null) return;
         try { wm.removeView(root); } catch (Exception ignored) {}
         root = null; rootLp = null; todoBox = null; fpStatus = null;
@@ -191,11 +190,19 @@ final class LockScreen {
         final boolean longOk = !unlockMode.equals("slide");
         final android.view.GestureDetector gd = new android.view.GestureDetector(svc, new android.view.GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent e) { return true; }
-            @Override public boolean onDoubleTap(MotionEvent e) { onDoubleTapContent(); return true; }
+            // a page of the book turns on every tap at once, without waiting to see whether it is a double tap
+            @Override public boolean onSingleTapUp(MotionEvent e) {
+                if (openApp == null && bookShown()) turnPage(e.getRawX() < width / 3f ? -1 : 1);
+                return true;
+            }
+            @Override public boolean onDoubleTap(MotionEvent e) {
+                if (openApp == null && bookShown()) turnPage(e.getRawX() < width / 3f ? -1 : 1);
+                else onDoubleTapContent();
+                return true;
+            }
             @Override public boolean onSingleTapConfirmed(MotionEvent e) {
                 // a tap on the page closes an open app's notifications
-                if (openApp != null && pinPad == null) { openApp = null; fillNotifs(); return true; }
-                if ("book".equals(style) && music == null && pinPad == null) turnPage(e.getRawX() < width / 3f ? -1 : 1);
+                if (openApp != null && pinPad == null) { openApp = null; fillNotifs(); }
                 return true;
             }
             @Override public void onLongPress(MotionEvent e) { if (longOk && pinPad == null) revealKeyguard(); }
@@ -257,10 +264,10 @@ final class LockScreen {
     private void populate() {
         root.removeAllViews();
         weatherView = null; fpStatus = null;
-        dropNotifViews();
+        dropNotifViews(); torchButton = null;
         String chosen = style;
         if (music != null) style = "music";
-        try { populateStyle(); } finally { style = chosen; }
+        try { if (reading) fullPage(); else populateStyle(); } finally { style = chosen; }
         mountFpStatus();
     }
 
@@ -309,14 +316,10 @@ final class LockScreen {
                 break;
             }
             case "book": {
-                if (clock) col.addView(clockRow(), fill(0));
-                String text = LockStyles.bookText(svc);
-                int pos = Math.max(0, Math.min(prefs().getInt("lock_book_pos", 0), text.length()));
-                BookPage page = new BookPage(text, pos);
+                if (clock) col.addView(artClockRow(), fill(0));
                 LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, 0, 1f); bl.topMargin = dp(18);
-                body.addView(page, bl);
-                int pct = text.isEmpty() ? 100 : Math.round(100f * pos / text.length());
-                body.addView(footnote(LockStyles.bookTitle(svc) + "  \u00B7  " + pct + "%  \u00B7  tap right: next, left: back"), fill(dp(8)));
+                body.addView(bookPage(), bl);
+                body.addView(bookFooter(false), fill(dp(4)));
                 break;
             }
             case "window": {
@@ -464,6 +467,9 @@ final class LockScreen {
             os.setOverScrollMode(View.OVER_SCROLL_NEVER);
             notifOverlay = new LinearLayout(svc);
             notifOverlay.setOrientation(LinearLayout.VERTICAL);
+            GradientDrawable paper = new GradientDrawable(); // the page must not show between the cards
+            paper.setColor(Ui.PAPER); paper.setCornerRadius(dp(StockCard.ROUND_DP));
+            notifOverlay.setBackground(paper);
             os.addView(notifOverlay, new ViewGroup.LayoutParams(-1, -2));
             os.setVisibility(View.GONE);
             notifOverlayScroll = os;
@@ -484,11 +490,111 @@ final class LockScreen {
 
         String hintText = LockStyles.unlock(svc).equals("slide") ? "Slide up to unlock"
                 : LockStyles.unlock(svc).equals("longpress") ? "Press and hold to unlock" : "Slide up or press and hold to unlock";
-        TextView hint = Ui.text(svc, hintText, 16, Ui.INK);
+        TextView hint = Ui.text(svc, hintText, 15, Ui.INK);
         hint.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-1, dp(44));
-        hl.topMargin = dp(10);
-        col.addView(onPaperIf(hint), hl);
+        hint.setMaxLines(2);
+        LinearLayout bottom = new LinearLayout(svc);
+        bottom.setGravity(Gravity.CENTER_VERTICAL);
+        View left = cornerButton("lock_corner_left", hint, hintText), right = cornerButton("lock_corner_right", hint, hintText);
+        LinearLayout.LayoutParams corner = new LinearLayout.LayoutParams(dp(CORNER_DP), dp(CORNER_DP));
+        if (left != null) bottom.addView(left, corner);
+        LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(0, -1, 1f);
+        hl.setMargins(dp(8), 0, dp(8), 0);
+        // keep the hint in the middle when only one corner is used
+        if (left == null && right != null) hl.leftMargin += dp(CORNER_DP);
+        if (right == null && left != null) hl.rightMargin += dp(CORNER_DP);
+        bottom.addView(onPaperIf(hint), hl);
+        if (right != null) bottom.addView(right, corner);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, dp(CORNER_DP));
+        rowLp.topMargin = dp(8);
+        col.addView(bottom, rowLp);
+    }
+
+    // ---------------------------------------------------------------- corner shortcuts
+
+    private static final int CORNER_DP = 52;
+    private View torchButton;
+
+    /**
+     * A round button for one bottom corner, or null if that corner is empty. It works on press and hold, so a pocket or a
+     * swipe doesn't set it off. The flashlight and the book work while locked; apps open once the phone is unlocked.
+     */
+    private View cornerButton(String key, TextView hint, String hintText) {
+        final String what = LockStyles.corner(svc, key);
+        final Drawable icon = LockStyles.cornerIcon(svc, what);
+        if (icon == null || (what.equals("flashlight") && !svc.hasTorch())) return null;
+        final ImageView b = new ImageView(svc);
+        b.setImageDrawable(icon);
+        b.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        b.setPadding(dp(13), dp(13), dp(13), dp(13));
+        b.setContentDescription(LockStyles.cornerName(svc, what));
+        final boolean torch = what.equals("flashlight");
+        if (torch) torchButton = b;
+        cornerOn(b, torch && svc.torchOn());
+        b.setOnTouchListener(new View.OnTouchListener() {
+            float downX, downY;
+            boolean done;
+            final Runnable hold = () -> {
+                done = true;
+                try {
+                    svc.getSystemService(android.os.Vibrator.class).vibrate(android.os.VibrationEffect.createPredefined(android.os.VibrationEffect.EFFECT_CLICK));
+                } catch (RuntimeException ignored) {}
+                runCorner(what);
+            };
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downX = e.getRawX(); downY = e.getRawY(); done = false;
+                        v.postDelayed(hold, 400);
+                        if (!torch) cornerOn(b, true);
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        if (Math.hypot(e.getRawX() - downX, e.getRawY() - downY) > dp(24)) release(v);
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                        if (!done && v.removeCallbacks(hold)) {
+                            hint.setText("Press and hold");
+                            root_post(() -> hint.setText(hintText), 1500);
+                        }
+                        release(v);
+                        return true;
+                    case MotionEvent.ACTION_CANCEL:
+                        release(v);
+                        return true;
+                    default: return true;
+                }
+            }
+            private void release(View v) {
+                v.removeCallbacks(hold);
+                if (!torch) cornerOn(b, false);
+            }
+        });
+        return b;
+    }
+
+    /** Black on white, or white on black while held or while the light is on. */
+    private void cornerOn(ImageView b, boolean on) {
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(on ? Ui.INK : Ui.PAPER); g.setStroke(dp(2), Ui.INK);
+        b.setBackground(g);
+        b.getDrawable().setTint(on ? Ui.PAPER : Ui.INK);
+    }
+
+    void torchChanged() {
+        if (torchButton instanceof ImageView && root != null) cornerOn((ImageView) torchButton, svc.torchOn());
+    }
+
+    private void runCorner(String what) {
+        if (root == null || pinPad != null) return;
+        if (what.equals("flashlight")) { svc.toggleTorch(); return; }
+        if (what.equals("book")) { setReading(true); return; }
+        runAfterUnlock(() -> {
+            android.content.Intent i = LockStyles.cornerIntent(svc, what);
+            if (i == null) return;
+            try { svc.startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); }
+            catch (RuntimeException e) { android.util.Log.w("EinkLock", "corner shortcut " + what, e); }
+        });
     }
 
     private void onDoubleTapContent() {
@@ -509,12 +615,67 @@ final class LockScreen {
 
     // ---------------------------------------------------------------- reading style
 
+    /** The book fills the whole screen, over any style. */
+    private boolean reading;
+
+    private boolean bookShown() { return pinPad == null && (reading || ("book".equals(style) && music == null)); }
+
+    private void setReading(boolean on) {
+        if (root == null || pinPad != null || reading == on) return;
+        reading = on; openApp = null;
+        updateEinkMode();
+        populate();
+        clean();
+    }
+
+    private BookPage bookPage() {
+        String text = LockStyles.bookText(svc);
+        return new BookPage(text, Math.max(0, Math.min(prefs().getInt("lock_book_pos", 0), text.length())));
+    }
+
+    private void fullPage() {
+        LinearLayout col = new LinearLayout(svc);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(24), dp(30), dp(24), dp(8));
+        col.addView(bookPage(), new LinearLayout.LayoutParams(-1, 0, 1f));
+        col.addView(bookFooter(true), fill(dp(4)));
+        root.addView(col, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    /** Title and progress, with the button that makes the page fill the screen or puts it back. */
+    private View bookFooter(boolean full) {
+        LinearLayout r = new LinearLayout(svc);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        if (full) {
+            TextClock time = new TextClock(svc);
+            time.setFormat12Hour("h:mm"); time.setFormat24Hour("HH:mm");
+            time.setTextSize(14); time.setTextColor(Ui.INK); time.setIncludeFontPadding(false);
+            LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2); tl.rightMargin = dp(14);
+            r.addView(time, tl);
+        }
+        String text = LockStyles.bookText(svc);
+        int pct = text.isEmpty() ? 100 : Math.round(100f * Math.min(prefs().getInt("lock_book_pos", 0), text.length()) / text.length());
+        TextView t = Ui.text(svc, LockStyles.bookTitle(svc), 14, Ui.MUTED);
+        t.setSingleLine(true); t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        r.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView p = Ui.text(svc, pct + "%", 14, Ui.MUTED);
+        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-2, -2); pl.leftMargin = dp(12);
+        r.addView(p, pl);
+        ImageView b = Ui.icon(svc, full ? R.drawable.i_fullscreen_exit : R.drawable.i_fullscreen, Ui.INK, 30);
+        b.setPadding(dp(9), dp(9), dp(9), dp(9));
+        b.setContentDescription(full ? "Back to the lock screen" : "Read on the full screen");
+        b.setOnClickListener(v -> setReading(!full));
+        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(dp(48), dp(48)); bl.leftMargin = dp(6); bl.rightMargin = -dp(9);
+        r.addView(b, bl);
+        return r;
+    }
+
     /** Where the page on screen ends (set when it is laid out); the next page starts there. */
     private int bookPageEnd = -1;
 
     /** Turn the book page: +1 next, -1 back. Taps, and the e-ink buttons via the controller's LOCK_PAGE broadcast. */
     void turnPage(int d) {
-        if (root == null || pinPad != null || music != null || !"book".equals(style)) return;
+        if (root == null || !bookShown()) return;
         android.content.SharedPreferences p = prefs();
         int pos = p.getInt("lock_book_pos", 0);
         java.util.ArrayList<String> back = new java.util.ArrayList<>();
@@ -803,6 +964,15 @@ final class LockScreen {
                 name.setSingleLine(true); name.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(0, -2, 1f); nl.leftMargin = dp(10);
                 head.addView(name, nl);
+                final List<StatusBarNotification> listed = g.subList(0, Math.min(g.size(), 8));
+                if (svc.anyExpandable(listed)) {
+                    final boolean close = svc.allExpanded(listed);
+                    ImageView each = Ui.icon(svc, close ? R.drawable.i_less : R.drawable.i_more, Ui.INK, 30);
+                    each.setPadding(dp(7), dp(7), dp(7), dp(7));
+                    each.setContentDescription(close ? "Collapse all" : "Expand all");
+                    each.setOnClickListener(v -> { svc.expandAll(listed, !close); fillNotifs(); });
+                    head.addView(each, new LinearLayout.LayoutParams(dp(44), dp(40)));
+                }
                 TextView all = Ui.text(svc, "\u2715  Dismiss all", 15, Ui.INK);
                 all.setPadding(dp(10), dp(8), dp(4), dp(8));
                 all.setOnClickListener(v -> {
@@ -813,7 +983,7 @@ final class LockScreen {
                 });
                 head.addView(all, new LinearLayout.LayoutParams(-2, -2));
                 notifOverlay.addView(head, new LinearLayout.LayoutParams(-1, -2));
-                int count = Math.min(g.size(), 8);
+                int count = listed.size();
                 for (int i = 0; i < count; i++) {
                     LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-1, -2); cl.topMargin = dp(2);
                     notifOverlay.addView(cards.card(g.get(i), false, i == count - 1), cl);
@@ -1451,6 +1621,8 @@ final class LockScreen {
     static final class StockCard {
         /** Corners of the stock shade's cards: the ends of a group are round, the cards inside it nearly square. */
         private static final float ROUND_DP = 28, SQUARE_DP = 4, STROKE_DP = 1.5f;
+        /** SystemUI's notification_max_height, notification_2025_min_height, and ..._before_s for an app's own layout. */
+        private static final float OPEN_DP = 358, CLOSED_DP = 72, CLOSED_CUSTOM_DP = 106;
 
         /** A button or link inside the notification; {@code action} is null when it isn't one of the notification's actions. */
         interface Tap { void on(Notification.Action action, PendingIntent intent); }
@@ -1478,7 +1650,14 @@ final class LockScreen {
             RemoteViews views = open ? b.createBigContentView() : null;
             if (views == null) views = b.createContentView();
 
-            FrameLayout card = new FrameLayout(svc);
+            // These layouts count on the shade to limit their height; without a limit some fill the whole screen.
+            float font = Math.max(1f, svc.getResources().getConfiguration().fontScale);
+            final int limit = Ui.dp(svc, font * (open ? OPEN_DP : n.contentView != null ? CLOSED_CUSTOM_DP : CLOSED_DP));
+            FrameLayout card = new FrameLayout(svc) {
+                @Override protected void onMeasure(int w, int h) {
+                    super.onMeasure(w, MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST));
+                }
+            };
             View v = views.apply(c, card, (view, intent, response) -> {
                 Object i = view.getTag(com.android.internal.R.id.notification_action_index_tag);
                 boolean known = i instanceof Integer && actions != null && (Integer) i >= 0 && (Integer) i < actions.length;

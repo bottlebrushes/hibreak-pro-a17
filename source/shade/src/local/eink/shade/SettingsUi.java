@@ -149,7 +149,7 @@ final class SettingsUi {
 
     // ---------------------------------------------------------------- dialogs
 
-    private static Dialog sheet(Context c, String title, LinearLayout body) {
+    private static Dialog sheet(Context c, String title, View body) {
         Dialog d = new Dialog(c);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout box = new LinearLayout(c);
@@ -188,7 +188,10 @@ final class SettingsUi {
             r.setOnClickListener(v -> { d[0].dismiss(); onPick.pick(k); });
             body.addView(r);
         }
-        d[0] = sheet(c, title, body);
+        ScrollView scroll = new ScrollView(c); // the list of apps is longer than the screen
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scroll.addView(body);
+        d[0] = sheet(c, title, scroll);
         d[0].show();
     }
 

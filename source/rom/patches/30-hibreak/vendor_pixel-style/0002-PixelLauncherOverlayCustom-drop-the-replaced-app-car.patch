@@ -1,0 +1,136 @@
+From 347d586a0008434e19d494030d72f285dae18efd Mon Sep 17 00:00:00 2001
+From: HiBreak Pro A17 <hibreak-pro-a17@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 21:55:11 +0100
+Subject: [PATCH] PixelLauncherOverlayCustom: drop the replaced app card layout
+
+View ids of a replaced layout are not mapped to the launcher's own, so it crashed on every swipe up.
+---
+ .../res/drawable/eink_card_outline.xml        |  6 --
+ .../res/drawable/ic_lock_fill_40px.xml        | 24 --------
+ .../res/layout/task_thumbnail.xml             | 57 -------------------
+ .../res/values/eink_dimens.xml                |  5 --
+ 4 files changed, 92 deletions(-)
+ delete mode 100644 rro_overlays/PixelLauncherOverlayCustom/res/drawable/eink_card_outline.xml
+ delete mode 100644 rro_overlays/PixelLauncherOverlayCustom/res/drawable/ic_lock_fill_40px.xml
+ delete mode 100644 rro_overlays/PixelLauncherOverlayCustom/res/layout/task_thumbnail.xml
+ delete mode 100644 rro_overlays/PixelLauncherOverlayCustom/res/values/eink_dimens.xml
+
+diff --git a/rro_overlays/PixelLauncherOverlayCustom/res/drawable/eink_card_outline.xml b/rro_overlays/PixelLauncherOverlayCustom/res/drawable/eink_card_outline.xml
+deleted file mode 100644
+index da4659b..0000000
+--- a/rro_overlays/PixelLauncherOverlayCustom/res/drawable/eink_card_outline.xml
++++ /dev/null
+@@ -1,6 +0,0 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+-    <corners android:radius="16dp" />
+-    <solid android:color="@android:color/transparent" />
+-    <stroke android:width="2dp" android:color="@color/materialColorOnSurface" />
+-</shape>
+diff --git a/rro_overlays/PixelLauncherOverlayCustom/res/drawable/ic_lock_fill_40px.xml b/rro_overlays/PixelLauncherOverlayCustom/res/drawable/ic_lock_fill_40px.xml
+deleted file mode 100644
+index abdf918..0000000
+--- a/rro_overlays/PixelLauncherOverlayCustom/res/drawable/ic_lock_fill_40px.xml
++++ /dev/null
+@@ -1,24 +0,0 @@
+-<!--
+-  ~ Copyright (C) 2025 The Android Open Source Project
+-  ~
+-  ~ Licensed under the Apache License, Version 2.0 (the "License");
+-  ~ you may not use this file except in compliance with the License.
+-  ~ You may obtain a copy of the License at
+-  ~
+-  ~      http://www.apache.org/licenses/LICENSE-2.0
+-  ~
+-  ~ Unless required by applicable law or agreed to in writing, software
+-  ~ distributed under the License is distributed on an "AS IS" BASIS,
+-  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  ~ See the License for the specific language governing permissions and
+-  ~ limitations under the License.
+-  -->
+-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:width="40dp"
+-    android:height="40dp"
+-    android:viewportWidth="960"
+-    android:viewportHeight="960">
+-    <path
+-        android:fillColor="@color/materialColorOnSurface"
+-        android:pathData="M226.67,880Q199.17,880 179.58,860.42Q160,840.83 160,813.33L160,390.67Q160,363.17 179.58,343.58Q199.17,324 226.67,324L286.67,324L286.67,233.33Q286.67,153.1 343.24,96.55Q399.81,40 480.07,40Q560.33,40 616.83,96.55Q673.33,153.1 673.33,233.33L673.33,324L733.33,324Q760.83,324 780.42,343.58Q800,363.17 800,390.67L800,813.33Q800,840.83 780.42,860.42Q760.83,880 733.33,880L226.67,880ZM480.11,680Q512.33,680 535.17,657.48Q558,634.96 558,603.33Q558,572.33 535.05,548.17Q512.11,524 479.89,524Q447.67,524 424.83,548.17Q402,572.33 402,603.67Q402,635 424.95,657.5Q447.89,680 480.11,680ZM353.33,324L606.67,324L606.67,233.33Q606.67,180.56 569.75,143.61Q532.82,106.67 480.08,106.67Q427.33,106.67 390.33,143.61Q353.33,180.56 353.33,233.33L353.33,324Z"/>
+-</vector>
+diff --git a/rro_overlays/PixelLauncherOverlayCustom/res/layout/task_thumbnail.xml b/rro_overlays/PixelLauncherOverlayCustom/res/layout/task_thumbnail.xml
+deleted file mode 100644
+index a323813..0000000
+--- a/rro_overlays/PixelLauncherOverlayCustom/res/layout/task_thumbnail.xml
++++ /dev/null
+@@ -1,57 +0,0 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<!-- The launcher's app card, with an outline. -->
+-<com.android.quickstep.task.thumbnail.TaskThumbnailView
+-    xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:id="@+id/snapshot"
+-    android:layout_width="match_parent"
+-    android:layout_height="0dp"
+-    android:layout_weight="1"
+-    android:foreground="@drawable/eink_card_outline">
+-
+-    <com.android.quickstep.views.FixedSizeImageView
+-        android:id="@+id/task_thumbnail"
+-        android:layout_width="match_parent"
+-        android:layout_height="match_parent"
+-        android:importantForAccessibility="no"
+-        android:scaleType="matrix"
+-        android:visibility="invisible"/>
+-
+-    <com.android.quickstep.task.thumbnail.LiveTileView
+-        android:id="@+id/task_thumbnail_live_tile"
+-        android:layout_width="match_parent"
+-        android:layout_height="match_parent"
+-        android:visibility="invisible"/>
+-
+-    <View
+-        android:id="@+id/task_thumbnail_scrim"
+-        android:layout_width="match_parent"
+-        android:layout_height="match_parent"
+-        android:background="@android:color/system_neutral1_1000"
+-        android:alpha="0" />
+-
+-    <View
+-        android:id="@+id/splash_background"
+-        android:layout_width="match_parent"
+-        android:layout_height="match_parent"
+-        android:alpha="0"
+-        android:importantForAccessibility="no" />
+-
+-    <com.android.quickstep.views.FixedSizeImageView
+-        android:id="@+id/splash_icon"
+-        android:layout_width="52dp"
+-        android:layout_height="52dp"
+-        android:layout_gravity="center"
+-        android:scaleType="fitCenter"
+-        android:alpha="0"
+-        android:importantForAccessibility="no" />
+-
+-    <com.android.quickstep.views.FixedSizeImageView
+-        android:id="@+id/app_lock_icon"
+-        android:src="@drawable/ic_lock_fill_40px"
+-        android:layout_width="36dp"
+-        android:layout_height="36dp"
+-        android:layout_gravity="center"
+-        android:scaleType="fitCenter"
+-        android:visibility="invisible"
+-        android:importantForAccessibility="no" />
+-</com.android.quickstep.task.thumbnail.TaskThumbnailView>
+diff --git a/rro_overlays/PixelLauncherOverlayCustom/res/values/eink_dimens.xml b/rro_overlays/PixelLauncherOverlayCustom/res/values/eink_dimens.xml
+deleted file mode 100644
+index 603d91f..0000000
+--- a/rro_overlays/PixelLauncherOverlayCustom/res/values/eink_dimens.xml
++++ /dev/null
+@@ -1,5 +0,0 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<resources>
+-    <!-- The radius of drawable/eink_card_outline.xml. -->
+-    <dimen name="task_corner_radius_override">16dp</dimen>
+-</resources>
+-- 
+2.43.0
+

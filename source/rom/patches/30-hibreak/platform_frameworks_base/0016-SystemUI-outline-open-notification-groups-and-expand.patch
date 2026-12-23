@@ -1,0 +1,275 @@
+From 121bb470f9cbccef1f61ecc133507e9cd553730f Mon Sep 17 00:00:00 2001
+From: HiBreak Pro A17 <hibreak-pro-a17@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 21:55:08 +0100
+Subject: [PATCH] SystemUI: outline open notification groups and expand them at
+ once
+
+The header of an open group painted a plain background without the cards' outline.
+Add an "Expand all" / "Collapse all" button to it.
+---
+ packages/SystemUI/res/values/strings.xml      |   4 +
+ .../row/ExpandableNotificationRow.java        |   3 +
+ .../stack/NotificationChildrenContainer.java  | 135 +++++++++++++++++-
+ 3 files changed, 139 insertions(+), 3 deletions(-)
+
+diff --git a/packages/SystemUI/res/values/strings.xml b/packages/SystemUI/res/values/strings.xml
+index 580fb3886..5ae9190da 100644
+--- a/packages/SystemUI/res/values/strings.xml
++++ b/packages/SystemUI/res/values/strings.xml
+@@ -853,6 +853,10 @@
+ 
+     <!-- Content description of the button to expand the group of devices. [CHAR LIMIT=NONE] -->
+     <string name="accessibility_expand_group">Expand group.</string>
++    <!-- Button in the header of an open notification group: open all of its notifications [CHAR LIMIT=16] -->
++    <string name="notification_expand_all">Expand all</string>
++    <!-- Button in the header of an open notification group: close all of its notifications [CHAR LIMIT=16] -->
++    <string name="notification_collapse_all">Collapse all</string>
+ 
+     <!-- Content description of the button to collapse the group of devices. [CHAR LIMIT=NONE] -->
+     <string name="accessibility_collapse_group">Collapse group.</string>
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ExpandableNotificationRow.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ExpandableNotificationRow.java
+index 951a2c856..898cceae6 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ExpandableNotificationRow.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ExpandableNotificationRow.java
+@@ -4156,6 +4156,9 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
+             }
+             if (mIsSummaryWithChildren) {
+                 mChildrenContainer.onExpansionChanged();
++            } else if (mNotificationParent != null
++                    && mNotificationParent.mChildrenContainer != null) {
++                mNotificationParent.mChildrenContainer.updateExpandAll();
+             }
+             if (mExpansionChangedListener != null) {
+                 mExpansionChangedListener.onExpansionChanged(nowExpanded);
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/NotificationChildrenContainer.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/NotificationChildrenContainer.java
+index fb5bb26ab..6876ee018 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/NotificationChildrenContainer.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/NotificationChildrenContainer.java
+@@ -21,18 +21,23 @@ import android.content.Context;
+ import android.content.res.Configuration;
+ import android.content.res.Resources;
+ import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.Paint;
+ import android.graphics.Path;
+ import android.graphics.Path.Direction;
+ import android.graphics.RectF;
+ import android.graphics.drawable.ColorDrawable;
++import android.graphics.drawable.GradientDrawable;
+ import android.os.Trace;
+ import android.service.notification.StatusBarNotification;
+ import android.util.ArrayMap;
+ import android.util.AttributeSet;
++import android.view.Gravity;
+ import android.view.LayoutInflater;
+ import android.view.NotificationHeaderView;
+ import android.view.View;
+ import android.view.ViewGroup;
++import android.widget.RelativeLayout;
+ import android.widget.RemoteViews;
+ import android.widget.TextView;
+ 
+@@ -41,6 +46,7 @@ import androidx.annotation.Nullable;
+ import androidx.compose.ui.platform.ComposeView;
+ 
+ import com.android.internal.annotations.VisibleForTesting;
++import com.android.internal.util.ContrastColorUtil;
+ import com.android.internal.widget.NotificationExpandButton;
+ import com.android.systemui.Flags;
+ import com.android.systemui.res.R;
+@@ -157,6 +163,16 @@ public class NotificationChildrenContainer extends ViewGroup
+     private NotificationChildrenContainerLogger mLogger;
+     private ArrayMap<String, RectF> mExpandedClipRect = new ArrayMap<>();
+ 
++    /** Outline of the header while it has its own light background, like the cards'; null otherwise. */
++    @Nullable private Paint mHeaderOutline;
++
++    private static final int EXPAND_ALL_NONE = 0;
++    private static final int EXPAND_ALL_OPEN = 1;
++    private static final int EXPAND_ALL_CLOSE = 2;
++    /** Opens or closes every notification of the expanded group. Part of the group header. */
++    @Nullable private TextView mExpandAll;
++    private int mExpandAllState = EXPAND_ALL_NONE;
++
+     public NotificationChildrenContainer(Context context) {
+         this(context, null);
+     }
+@@ -244,6 +260,7 @@ public class NotificationChildrenContainer extends ViewGroup
+         if (mGroupHeader != null) {
+             mGroupHeader.layout(0, 0, mGroupHeader.getMeasuredWidth(),
+                     mGroupHeader.getMeasuredHeight());
++            updateExpandAll();
+         }
+         if (mMinimizedGroupHeader != null) {
+             mMinimizedGroupHeader.layout(0, 0,
+@@ -430,6 +447,77 @@ public class NotificationChildrenContainer extends ViewGroup
+         }
+     }
+ 
++    private void addExpandAll(NotificationHeaderView header) {
++        if (mExpandAll != null && mExpandAll.getParent() instanceof ViewGroup oldHeader) {
++            oldHeader.removeView(mExpandAll);
++        }
++        float density = getResources().getDisplayMetrics().density;
++        boolean night = (getResources().getConfiguration().uiMode
++                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
++        int ink = night ? Color.WHITE : Color.BLACK;
++        GradientDrawable pill = new GradientDrawable();
++        pill.setCornerRadius(16 * density);
++        pill.setStroke(Math.max(2, Math.round(1.5f * density)), ink);
++        mExpandAll = new TextView(getContext());
++        mExpandAll.setTextAppearance(
++                com.android.internal.R.style.TextAppearance_DeviceDefault_Notification_Title);
++        mExpandAll.setTextColor(ink);
++        mExpandAll.setTextSize(13);
++        mExpandAll.setSingleLine(true);
++        mExpandAll.setGravity(Gravity.CENTER);
++        mExpandAll.setPadding(Math.round(12 * density), 0, Math.round(12 * density), 0);
++        mExpandAll.setBackground(pill);
++        mExpandAll.setVisibility(GONE);
++        mExpandAll.setOnClickListener(v -> expandAll());
++        mExpandAllState = EXPAND_ALL_NONE;
++        RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(
++                LayoutParams.WRAP_CONTENT, Math.round(32 * density));
++        lp.addRule(RelativeLayout.START_OF, com.android.internal.R.id.expand_button);
++        lp.addRule(RelativeLayout.CENTER_VERTICAL);
++        header.addView(mExpandAll, lp);
++    }
++
++    private void expandAll() {
++        boolean open = mExpandAllState == EXPAND_ALL_OPEN;
++        for (ExpandableNotificationRow child : new ArrayList<>(mAttachedChildren)) {
++            if (!child.isExpandable() || child.isExpanded() == open) {
++                continue;
++            }
++            child.toggleExpansionState();
++            if (child.isExpanded() != open) {
++                // The app is locked, and its unlock prompt is now showing.
++                break;
++            }
++        }
++        updateExpandAll();
++    }
++
++    /** Shows what the "expand all" button would do now, or hides it when there is nothing to open. */
++    public void updateExpandAll() {
++        int state = EXPAND_ALL_NONE;
++        if (mChildrenExpanded && !mIsMinimized && !isBundle()) {
++            for (int i = 0; i < mAttachedChildren.size() && state != EXPAND_ALL_OPEN; i++) {
++                ExpandableNotificationRow child = mAttachedChildren.get(i);
++                if (child.isExpandable()) {
++                    state = child.isExpanded() ? EXPAND_ALL_CLOSE : EXPAND_ALL_OPEN;
++                }
++            }
++        }
++        if (mExpandAll == null || state == mExpandAllState) {
++            return;
++        }
++        mExpandAllState = state;
++        // Can be called during layout, when a new size would be missed.
++        post(() -> {
++            if (mExpandAll == null) {
++                return;
++            }
++            mExpandAll.setVisibility(mExpandAllState == EXPAND_ALL_NONE ? GONE : VISIBLE);
++            mExpandAll.setText(mExpandAllState == EXPAND_ALL_CLOSE
++                    ? R.string.notification_collapse_all : R.string.notification_expand_all);
++        });
++    }
++
+     private void removeGroupHeader() {
+         if (mGroupHeader == null) {
+             return;
+@@ -494,6 +582,7 @@ public class NotificationChildrenContainer extends ViewGroup
+         mGroupHeader.findViewById(com.android.internal.R.id.expand_button)
+                 .setVisibility(VISIBLE);
+         mGroupHeader.setOnClickListener(mHeaderClickListener);
++        addExpandAll(mGroupHeader);
+         mGroupHeaderWrapper =
+                 (NotificationHeaderViewWrapper) NotificationViewWrapper.wrap(
+                         getContext(),
+@@ -1137,7 +1226,8 @@ public class NotificationChildrenContainer extends ViewGroup
+ 
+         boolean isHeader = child instanceof NotificationHeaderView || (isBundle()
+                 && child instanceof ComposeView);
+-        if (isHeader && getRoundableHeaderWrapper().hasRoundedCorner()) {
++        boolean roundedHeader = isHeader && getRoundableHeaderWrapper().hasRoundedCorner();
++        if (roundedHeader) {
+             float[] radii = getRoundableHeaderWrapper().getUpdatedRadii();
+             mHeaderPath.reset();
+             mHeaderPath.addRoundRect(
+@@ -1157,11 +1247,14 @@ public class NotificationChildrenContainer extends ViewGroup
+ 
+         if (isCanvasChanged) {
+             boolean result = super.drawChild(canvas, child, drawingTime);
++            drawHeaderOutline(canvas, child, roundedHeader);
+             canvas.restore();
+             return result;
+         } else {
+             // If there have been no changes to the canvas we can proceed as usual
+-            return super.drawChild(canvas, child, drawingTime);
++            boolean result = super.drawChild(canvas, child, drawingTime);
++            drawHeaderOutline(canvas, child, roundedHeader);
++            return result;
+         }
+     }
+ 
+@@ -1410,11 +1503,16 @@ public class NotificationChildrenContainer extends ViewGroup
+         if (mGroupHeader != null) {
+             if (expanded) {
+                 ColorDrawable cd = new ColorDrawable();
+-                cd.setColor(mContainingNotification.calculateBgColor());
++                int color = mContainingNotification.calculateBgColor();
++                cd.setColor(color);
+                 mGroupHeader.setHeaderBackgroundDrawable(cd);
++                mHeaderOutline = createHeaderOutline(color);
+             } else {
+                 mGroupHeader.setHeaderBackgroundDrawable(null);
++                mHeaderOutline = null;
+             }
++            updateExpandAll();
++            invalidate();
+         }
+         if (mBundleHeaderViewModel != null) {
+             if (expanded) {
+@@ -1427,6 +1525,37 @@ public class NotificationChildrenContainer extends ViewGroup
+         }
+     }
+ 
++    /** Same outline as NotificationBackgroundView draws around light, opaque cards. */
++    @Nullable
++    private Paint createHeaderOutline(int background) {
++        if (Color.alpha(background) != 255 || ContrastColorUtil.isColorDark(background)) {
++            return null;
++        }
++        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
++        paint.setStyle(Paint.Style.STROKE);
++        paint.setColor(Color.BLACK);
++        // Drawn on the edge of the header and clipped to it, so only the inner half shows.
++        paint.setStrokeWidth(
++                2 * Math.max(2, Math.round(1.5f * getResources().getDisplayMetrics().density)));
++        return paint;
++    }
++
++    private void drawHeaderOutline(Canvas canvas, View header, boolean rounded) {
++        if (mHeaderOutline == null || header != mGroupHeader) {
++            return;
++        }
++        if (!rounded) {
++            mHeaderPath.reset();
++            mHeaderPath.addRect(header.getLeft(), header.getTop(), header.getRight(),
++                    header.getBottom(), Direction.CW);
++        }
++        int save = canvas.save();
++        canvas.clipPath(mHeaderPath);
++        mHeaderOutline.setAlpha(Math.round(255 * header.getAlpha()));
++        canvas.drawPath(mHeaderPath, mHeaderOutline);
++        canvas.restoreToCount(save);
++    }
++
+     public String getBundleHeaderDescription() {
+         if (mBundleHeaderViewModel != null) {
+             return mBundleHeaderViewModel.getHeaderContentDescription();
+-- 
+2.43.0
+

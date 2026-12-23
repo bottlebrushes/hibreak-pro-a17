@@ -1,0 +1,57 @@
+From 004589ab6a41606c9a21cd0190759913f5c99a87 Mon Sep 17 00:00:00 2001
+From: HiBreak Pro A17 <hibreak-pro-a17@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 21:55:04 +0100
+Subject: [PATCH] SystemUI: keep the header date from relaying out forever
+
+With a date that only just fits, its long and short forms replaced each other on every layout, about 60 times a second.
+---
+ .../statusbar/policy/VariableDateViewController.kt   | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/policy/VariableDateViewController.kt b/packages/SystemUI/src/com/android/systemui/statusbar/policy/VariableDateViewController.kt
+index 9f8759c58..852b60271 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/policy/VariableDateViewController.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/policy/VariableDateViewController.kt
+@@ -83,6 +83,7 @@ private val EMPTY_FORMAT: DateFormat =
+ 
+ private const val DEBUG = false
+ private const val TAG = "VariableDateViewController"
++private const val SETTLE_MS = 1000L
+ 
+ class VariableDateViewController(
+     private val systemClock: SystemClock,
+@@ -106,6 +107,8 @@ class VariableDateViewController(
+ 
+     private var isQsExpanded = false
+     private var lastWidth = Integer.MAX_VALUE
++    // When the date last had to be shortened, or 0.
++    private var lastShortened = 0L
+     private var lastText = ""
+     private var currentTime = Date()
+ 
+@@ -175,6 +178,7 @@ class VariableDateViewController(
+         val newIsQsExpanded = qsExpansionFraction > 0.5
+         if (newIsQsExpanded != isQsExpanded) {
+             isQsExpanded = newIsQsExpanded
++            lastShortened = 0L
+             // manually trigger a measure pass midway through the transition from QS to QQS
+             post { mView.measure(0, 0) }
+         }
+@@ -254,6 +258,14 @@ class VariableDateViewController(
+ 
+     private fun changePattern(newPattern: String) {
+         if (newPattern.equals(datePattern)) return
++        // The space left for the date can depend on its text. With a date that only just fits, the
++        // long and short forms then replace each other on every layout, forever. Keep the short one.
++        val now = systemClock.elapsedRealtime()
++        if (newPattern == longerPattern) {
++            if (lastShortened != 0L && now - lastShortened < SETTLE_MS) return
++        } else {
++            lastShortened = now
++        }
+         if (DEBUG) Log.d(TAG, "Changing pattern to $newPattern")
+         datePattern = newPattern
+     }
+-- 
+2.43.0
+

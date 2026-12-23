@@ -36,10 +36,11 @@ $(call soong_config_set_bool,libgui,support_mtk_ged_kpi,true)
 
 # The stock XRZ HWC treats empty client-target damage as unchanged. SurfaceFlinger
 # flattens HiBreak frames into the client target and keeps this policy enabled.
-# Disable cross-window blur globally so the stock Android 17 notification shade
-# renders opaque pure-white surfaces with crisp black e-ink outlines, and signal
-# E-ink Shade to default to the stock shade while keeping its lock screen and QS tiles.
+# Signal E-ink Shade to default to the stock shade while keeping its lock screen and QS tiles.
 PRODUCT_SYSTEM_PROPERTIES += \
     ro.bigme.force_client_composition=true \
-    ro.surface_flinger.supports_background_blur=0 \
     ro.hibreak.eink_stock_shade=1
+
+# With blur the stock shade is translucent grey instead of white with black outlines. vendor/lineage turns it on in
+# product, which overrides a system property, so turn it off here.
+TARGET_ENABLE_BLUR := false

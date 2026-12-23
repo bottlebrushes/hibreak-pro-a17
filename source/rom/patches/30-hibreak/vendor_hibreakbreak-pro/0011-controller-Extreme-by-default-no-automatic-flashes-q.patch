@@ -1,0 +1,636 @@
+From 1714d56a8aa6f0147902eb45e6d0c7c22ca167c1 Mon Sep 17 00:00:00 2001
+From: HiBreak Pro A17 <hibreak-pro-a17@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 12:24:07 +0100
+Subject: [PATCH] controller: Extreme by default, no automatic flashes, quiet
+ ghost clearing
+
+- Extreme (mode 3) is the default refresh mode; existing Hyper choices move once.
+- Automatic cleans never flash in Extreme and Hyper. The clean button, tile and menu still do.
+- GhostCleaner lets the panel driver finish whitening once the screen rests, then sweeps the page with faint dots.
+- Invert colors keeps pictures and videos unless the second switch is on.
+---
+ .../res/values/arrays.xml                     |  10 ++
+ .../res/xml/root_preferences.xml              |   6 +-
+ .../A9AccessibilityService.kt                 |  73 +++++---
+ .../com/lmqr/ha9_comp_service/FrameNudger.kt  | 161 ++++++++++++++++++
+ .../ha9_comp_service/FullRefreshController.kt |  10 +-
+ .../com/lmqr/ha9_comp_service/MenuExtras.kt   |  53 ++++--
+ .../ha9_comp_service/RefreshModeManager.kt    |  14 +-
+ 7 files changed, 274 insertions(+), 53 deletions(-)
+
+diff --git a/controller/a9_accessibility_service/res/values/arrays.xml b/controller/a9_accessibility_service/res/values/arrays.xml
+index 31e3fd6..8031fa9 100644
+--- a/controller/a9_accessibility_service/res/values/arrays.xml
++++ b/controller/a9_accessibility_service/res/values/arrays.xml
+@@ -5,6 +5,16 @@
+     <string-array name="render_rate_values">
+         <item>0</item><item>15</item><item>30</item><item>60</item>
+     </string-array>
++    <string-array name="quiet_clean_entries">
++        <item>Off</item>
++        <item>Invisible: finish what just changed</item>
++        <item>Full: also sweep the page with faint dots</item>
++    </string-array>
++    <string-array name="quiet_clean_values">
++        <item>off</item>
++        <item>settle</item>
++        <item>sweep</item>
++    </string-array>
+     <string-array name="clean_after_scroll_entries">
+         <item>Off</item>
+         <item>Reading apps only</item>
+diff --git a/controller/a9_accessibility_service/res/xml/root_preferences.xml b/controller/a9_accessibility_service/res/xml/root_preferences.xml
+index db2c496..29735b2 100644
+--- a/controller/a9_accessibility_service/res/xml/root_preferences.xml
++++ b/controller/a9_accessibility_service/res/xml/root_preferences.xml
+@@ -3,7 +3,7 @@
+ <PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto" xmlns:android="http://schemas.android.com/apk/res/android">
+     <PreferenceCategory app:title="Display">
+         <Preference app:key="open_display_controls" app:title="Display controls" app:summary="Refresh mode, image adjustments, and frontlights" />
+-        <ListPreference app:key="refresh_setting" app:title="Default display mode" app:useSimpleSummaryProvider="true" app:entries="@array/refresh_options" app:entryValues="@array/refresh_values" app:defaultValue="4" app:dialogTitle="Default display mode" />
++        <ListPreference app:key="refresh_setting" app:title="Default display mode" app:useSimpleSummaryProvider="true" app:entries="@array/refresh_options" app:entryValues="@array/refresh_values" app:defaultValue="3" app:dialogTitle="Default display mode" />
+         <SeekBarPreference app:key="default_image_contrast" app:title="Default image contrast" app:summary="Applies to apps using the default. 0 is unchanged. Higher values can hide grey detail." app:defaultValue="0" app:min="0" android:max="99" app:showSeekBarValue="true" />
+         <SeekBarPreference app:key="default_grey_darkness" app:title="Default grey darkness" app:summary="Makes greys darker while white stays white (helps light-grey keyboard symbols). 0 is unchanged." app:defaultValue="0" app:min="0" android:max="99" app:showSeekBarValue="true" />
+         <ListPreference app:key="render_rate" app:title="Android frame rate" app:entries="@array/render_rate_entries" app:entryValues="@array/render_rate_values" app:defaultValue="0" app:dialogTitle="Frame rate after restart" />
+@@ -12,11 +12,13 @@
+ 
+     <PreferenceCategory app:title="Keyboard">
+         <SwitchPreferenceCompat app:key="fast_keyboard_refresh" app:title="Fast keyboard" app:summary="Use a fast display mode while the keyboard is visible. Restore the app's display mode when it closes." app:defaultValue="true" />
+-        <ListPreference app:key="fast_keyboard_mode" app:title="Keyboard display mode" app:useSimpleSummaryProvider="true" app:entries="@array/fast_keyboard_mode_entries" app:entryValues="@array/fast_keyboard_mode_values" app:defaultValue="4" app:dependency="fast_keyboard_refresh" app:dialogTitle="Keyboard display mode" />
++        <ListPreference app:key="fast_keyboard_mode" app:title="Keyboard display mode" app:useSimpleSummaryProvider="true" app:entries="@array/fast_keyboard_mode_entries" app:entryValues="@array/fast_keyboard_mode_values" app:defaultValue="3" app:dependency="fast_keyboard_refresh" app:dialogTitle="Keyboard display mode" />
+         <SwitchPreferenceCompat app:key="clean_after_keyboard" app:title="Clean when the keyboard closes" app:summary="One quick flash when the keyboard goes away, so its keys do not stay behind as a grid of lines." app:defaultValue="true" />
+     </PreferenceCategory>
+ 
+     <PreferenceCategory app:title="Ghosting">
++        <ListPreference app:key="quiet_ghost_clean" app:title="Quiet clearing in Extreme and Hyper" app:useSimpleSummaryProvider="true" app:entries="@array/quiet_clean_entries" app:entryValues="@array/quiet_clean_values" app:defaultValue="sweep" app:dialogTitle="Quiet clearing in Extreme and Hyper" />
++        <Preference app:selectable="false" app:summary="The flashes below never run by themselves in Extreme and Hyper. The clean button always works." />
+         <ListPreference app:key="clean_style" app:title="Cleaning flash" app:useSimpleSummaryProvider="true" app:entries="@array/clean_style_entries" app:entryValues="@array/clean_style_values" app:defaultValue="light" app:dialogTitle="Cleaning flash" />
+         <ListPreference app:key="clean_after_scroll_v2" app:title="Clean after scrolling" app:useSimpleSummaryProvider="true" app:entries="@array/clean_after_scroll_entries" app:entryValues="@array/clean_after_scroll_values" app:defaultValue="off" app:dialogTitle="Clean after scrolling" />
+         <SwitchPreferenceCompat app:key="clean_on_app_switch" app:title="Clean when switching apps" app:summary="One quick white flash after you switch apps, so the last app does not stay behind as ghosting." app:defaultValue="true" />
+diff --git a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/A9AccessibilityService.kt b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/A9AccessibilityService.kt
+index 4c006fb..949d424 100644
+--- a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/A9AccessibilityService.kt
++++ b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/A9AccessibilityService.kt
+@@ -49,6 +49,7 @@ class A9AccessibilityService : AccessibilityService(),
+     companion object {
+         var connected: A9AccessibilityService? = null; private set
+         private const val INVERT_PACKAGES_SETTING = "eink_invert_packages"
++        private const val INVERT_CONTENT_SETTING = "eink_invert_content_packages"
+     }
+     private lateinit var commandRunner: CommandRunner
+     private lateinit var refreshModeManager: RefreshModeManager
+@@ -60,6 +61,7 @@ class A9AccessibilityService : AccessibilityService(),
+     private lateinit var imageToneManager: ImageToneManager
+     private lateinit var imageTransform: ImageTransformController
+     private lateinit var fullRefresh: FullRefreshController
++    private lateinit var ghostCleaner: GhostCleaner
+     private lateinit var shutdownWhite: ShutdownWhite
+     private lateinit var shadeRefresh: ShadeRefresh
+     private lateinit var scrollClean: ScrollClean
+@@ -79,6 +81,7 @@ class A9AccessibilityService : AccessibilityService(),
+                     commandRunner.setDisplayAwake(false)
+                     keyboardModeObserver.stop()
+                     fullRefresh.cancel()
++                    ghostCleaner.stop()
+                     shadeRefresh.cancel()
+                     scrollClean.stop()
+                     skipWatcher.stop()
+@@ -92,6 +95,7 @@ class A9AccessibilityService : AccessibilityService(),
+                     FlashLog.add(this@A9AccessibilityService, "screen-on")
+                     isScreenOn = true
+                     skipWatcher.start()
++                    ghostCleaner.start()
+                     commandRunner.setDisplayAwake(true)
+                     if (overrideNeutral) imageToneManager.resetForSleep() else imageToneManager.apply()
+                     refreshModeManager.applyMode()
+@@ -126,7 +130,8 @@ class A9AccessibilityService : AccessibilityService(),
+ 
+             when (intent.action) {
+                 "EINK_FORCE_CLEAR" -> {
+-                    clearScreen("broadcast")
++                    // --ez auto true: the sender wants to clean by itself, nobody asked for it.
++                    clearScreen("broadcast", intent.getBooleanExtra("auto", false))
+                 }
+ 
+                 "EINK_REFRESH_SPEED_CLEAR" -> {
+@@ -198,8 +203,8 @@ class A9AccessibilityService : AccessibilityService(),
+         // Apply once, so later explicit per-app choices remain the owner's choices.
+         if (!BuildConfig.PUBLIC_RELEASE && !sharedPreferences.getBoolean("hibreak_fast_settings_v1",false)) {
+             sharedPreferences.edit()
+-                .putInt("package:com.android.settings",RefreshMode.HYPER.mode)
+-                .putInt("package:com.google.android.settings.intelligence",RefreshMode.HYPER.mode)
++                .putInt("package:com.android.settings",RefreshMode.SPEED.mode)
++                .putInt("package:com.google.android.settings.intelligence",RefreshMode.SPEED.mode)
+                 .putBoolean("hibreak_fast_settings_v1",true).apply()
+         }
+         // Side-button defaults (the owner's layout, default for everyone since Nov 6 2026): top press = clean,
+@@ -219,7 +224,7 @@ class A9AccessibilityService : AccessibilityService(),
+         if (!sharedPreferences.getBoolean("hibreak_tuned_defaults_v1", false)) {
+             val edit = sharedPreferences.edit()
+             fun fill(key: String, put: () -> Unit) { if (!sharedPreferences.contains(key)) put() }
+-            fill("package:com.android.settings") { edit.putInt("package:com.android.settings", RefreshMode.HYPER.mode) }
++            fill("package:com.android.settings") { edit.putInt("package:com.android.settings", RefreshMode.SPEED.mode) }
+             fill(ImageToneManager.DEFAULT_DARKNESS) { edit.putInt(ImageToneManager.DEFAULT_DARKNESS, 41) }
+             fill("anti_shake_enabled") { edit.putBoolean("anti_shake_enabled", false) }
+             fill("single_press_eink_action_screen_off") { edit.putString("single_press_eink_action_screen_off", "clear") }
+@@ -238,7 +243,7 @@ class A9AccessibilityService : AccessibilityService(),
+                 .putString("double_press_eink_action", "open_menu")
+             for (pkg in listOf("local.eink.shade", "com.google.android.setupwizard", "com.google.android.pixel.setupwizard",
+                     "com.android.provision", "com.google.android.gms", "com.android.managedprovisioning"))
+-                if (!sharedPreferences.contains("package:$pkg")) edit.putInt("package:$pkg", RefreshMode.HYPER.mode)
++                if (!sharedPreferences.contains("package:$pkg")) edit.putInt("package:$pkg", RefreshMode.SPEED.mode)
+             edit.putBoolean("hibreak_a15_parity_v1", true).apply()
+         }
+         // Camera, Oct 25 2026: with the keyboard up, Extreme typed as fast as Hyper (median echo
+@@ -267,16 +272,16 @@ class A9AccessibilityService : AccessibilityService(),
+             } catch (e: Exception) { Log.w("HiBreakDefaults", "auto-rotate default not applied", e) }
+             sharedPreferences.edit().putBoolean("hibreak_no_autorotate_v1", true).apply()
+         }
+-        // Hyper (mode 4) as default everywhere: global default, keyboard mode, and existing
+-        // per-app entries on upgrade. Applied once so later explicit per-app choices are preserved.
+-        if (!sharedPreferences.getBoolean("hibreak_hyper_default_v1", false)) {
++        // Extreme as default everywhere (owner, Dec 22 2026): Hyper updates the panel no faster and ghosts more. The
++        // Hyper default had set every app to Hyper; undo that once, so later choices are kept.
++        if (!sharedPreferences.getBoolean("hibreak_extreme_default_v1", false)) {
+             val edit = sharedPreferences.edit()
+-                .putString("refresh_setting", RefreshMode.HYPER.mode.toString())
+-                .putString(RefreshModeManager.FAST_KEYBOARD_MODE, RefreshMode.HYPER.mode.toString())
+-            for (key in sharedPreferences.all.keys) {
+-                if (key.startsWith("package:")) edit.putInt(key, RefreshMode.HYPER.mode)
++                .putString("refresh_setting", RefreshMode.SPEED.mode.toString())
++                .putString(RefreshModeManager.FAST_KEYBOARD_MODE, RefreshMode.SPEED.mode.toString())
++            for ((key, value) in sharedPreferences.all) {
++                if (key.startsWith("package:") && value == RefreshMode.HYPER.mode) edit.putInt(key, RefreshMode.SPEED.mode)
+             }
+-            edit.putBoolean("hibreak_hyper_default_v1", true).apply()
++            edit.putBoolean("hibreak_extreme_default_v1", true).remove("hibreak_hyper_default_v1").apply()
+         }
+         // Per-app "Invert colors" used to switch the display-wide inversion whenever an app came to the front,
+         // which also inverted the shade, volume panel and keyboard. The framework now inverts only those apps'
+@@ -304,13 +309,17 @@ class A9AccessibilityService : AccessibilityService(),
+         fullRefresh = FullRefreshController(this,commandRunner,
+             { if (isScreenOn) { refreshModeManager.forgetAppliedMode(); refreshModeManager.applyMode(); imageToneManager.apply() } },
+             { if (isScreenOn) { refreshModeManager.forgetAppliedMode(); refreshModeManager.applyMode() } },
+-            { refreshModeManager.currentMode == RefreshMode.SPEED || refreshModeManager.currentMode == RefreshMode.HYPER })
++            { refreshModeManager.isFastMode })
++        ghostCleaner = GhostCleaner(this, sharedPreferences) {
++            isScreenOn && refreshModeManager.isFastMode && !fullRefresh.running
++        }
++        if (isScreenOn) ghostCleaner.start()
+         // White-only quick clean: the full clean's black phase was distracting after every swipe.
+         shadeRefresh = ShadeRefresh(this, sharedPreferences) { if (isScreenOn) fullRefresh.lightRefresh() }
+         scrollClean = ScrollClean(this, sharedPreferences, { refreshModeManager.isKeyboardVisible }) { light ->
+             // Quick clean keeps the image tone: re-applying it afterwards would be drawn in the
+             // app's fast mode and leave text half-driven (camera-verified, Oct 10 2026).
+-            if (isScreenOn) { if (light) fullRefresh.lightRefresh() else clearScreen("after-scroll") }
++            if (isScreenOn) { if (light) fullRefresh.lightRefresh() else clearScreen("after-scroll", true) }
+         }
+         skipWatcher = SkipWatcher(scrollClean.nudger)
+         refreshModeManager.onFastModeEntered = { if (isScreenOn) scrollClean.nudger.burst(500L) }
+@@ -333,7 +342,7 @@ class A9AccessibilityService : AccessibilityService(),
+         filterScreen.addAction(Intent.ACTION_USER_PRESENT)
+         registerReceiver(receiver, filterScreen)
+         shutdownWhite = ShutdownWhite(this, commandRunner) {
+-            fullRefresh.cancel(); shadeRefresh.cancel(); scrollClean.stop(); menuBinding.close()
++            fullRefresh.cancel(); ghostCleaner.stop(); shadeRefresh.cancel(); scrollClean.stop(); menuBinding.close()
+         }
+         registerReceiver(shutdownWhite, IntentFilter(Intent.ACTION_SHUTDOWN))
+         // Pie Pro says when its pie is open, so the driver's auto clean can pause meanwhile (it costs about two
+@@ -574,6 +583,7 @@ class A9AccessibilityService : AccessibilityService(),
+         hardwareGestureDetectorTop.cancel()
+         if (connected === this) connected = null
+         scrollClean.stop()
++        ghostCleaner.stop()
+         skipWatcher.stop()
+         shadeRefresh.cancel()
+         fullRefresh.cancel()
+@@ -622,6 +632,7 @@ class A9AccessibilityService : AccessibilityService(),
+ 
+     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+         if (!isScreenOn) return
++        ghostCleaner.onActivity()
+         if (event?.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+             // Scroll events only drive the clean-after-scroll timer; keep this path cheap.
+             scrollClean.onScroll(event.packageName?.toString())
+@@ -662,10 +673,14 @@ class A9AccessibilityService : AccessibilityService(),
+     // ghosting on the new one. Waits until the switch settles; skipped while typing. Setting: clean_on_app_switch.
+     private val keyboardClosedClean = Runnable {
+         if (!isScreenOn || refreshModeManager.isKeyboardVisible) return@Runnable
+-        if (sharedPreferences.getString(ScrollClean.PREF_STYLE, "light") == "full") clearScreen("keyboard-closed")
++        if (sharedPreferences.getString(ScrollClean.PREF_STYLE, "light") == "full") clearScreen("keyboard-closed", true)
+         else fullRefresh.lightRefresh()
+     }
+     private var lastForegroundPackage: String? = null
++    private val recentsPackage by lazy {
++        android.content.ComponentName.unflattenFromString(
++            resources.getString(com.android.internal.R.string.config_recentsComponentName))?.packageName
++    }
+     private val appSwitchClean = Runnable {
+         // Timings are hidden prefs for camera tuning (switch_clean_delay_ms / switch_clean_restore_ms).
+         if (isScreenOn && !refreshModeManager.isKeyboardVisible)
+@@ -677,7 +692,8 @@ class A9AccessibilityService : AccessibilityService(),
+             val switched = lastForegroundPackage != null && packageName != this.packageName
+             lastForegroundPackage = packageName
+             handler.removeCallbacks(appSwitchClean)
+-            if (switched && sharedPreferences.getBoolean("clean_on_app_switch", true))
++            // The app switcher only passes by; the app chosen in it gets the clean.
++            if (switched && packageName != recentsPackage && sharedPreferences.getBoolean("clean_on_app_switch", true))
+                 handler.postDelayed(appSwitchClean, sharedPreferences.getInt("switch_clean_delay_ms", 150).toLong().coerceIn(0L, 3000L))
+         }
+         scrollClean.onAppChange(packageName)
+@@ -690,18 +706,19 @@ class A9AccessibilityService : AccessibilityService(),
+     private var overrideNeutral = false
+ 
+     /**
+-     * Per-app "Invert colors": publishes the apps switched on (invert:<pkg>) as Settings.Global
+-     * eink_invert_packages. ColorDisplayService inverts just those apps' windows, so the status bar, shade,
+-     * volume panel and keyboard keep their colours, and an app is inverted wherever it shows.
++     * Per-app "Invert colors": publishes the apps switched on (invert:<pkg>) in Settings.Global. Apps in
++     * eink_invert_content_packages invert what they draw, except photos and videos. ColorDisplayService inverts the
++     * whole windows of apps in eink_invert_packages (invert_whole:<pkg>), for apps that draw their pages themselves.
+      */
+     private fun publishInvertedPackages() {
+-        val packages = sharedPreferences.all.entries
++        val (whole, content) = sharedPreferences.all.entries
+             .filter { it.key.startsWith(MenuExtras.INVERT_PREFIX) && it.value == true }
+             .map { it.key.removePrefix(MenuExtras.INVERT_PREFIX) }
+             .sorted()
+-            .joinToString(",")
++            .partition { sharedPreferences.getBoolean(MenuExtras.INVERT_WHOLE_PREFIX + it, false) }
+         try {
+-            android.provider.Settings.Global.putString(contentResolver, INVERT_PACKAGES_SETTING, packages)
++            android.provider.Settings.Global.putString(contentResolver, INVERT_PACKAGES_SETTING, whole.joinToString(","))
++            android.provider.Settings.Global.putString(contentResolver, INVERT_CONTENT_SETTING, content.joinToString(","))
+         } catch (e: Exception) { Log.w("HiBreakInvert", "inverted apps not published", e) }
+     }
+ 
+@@ -715,8 +732,9 @@ class A9AccessibilityService : AccessibilityService(),
+         menu.profileLabel.text="Display: $label"
+     }
+ 
+-    fun clearScreen(reason: String = "other") {
+-        if (!isScreenOn) return
++    /** The full black and white flash. [automatic] ones never run in the fast modes. */
++    fun clearScreen(reason: String = "other", automatic: Boolean = false) {
++        if (!isScreenOn || (automatic && refreshModeManager.isFastMode)) return
+         FlashLog.add(this, "flash:$reason", imageToneManager.currentPackage)
+         imageToneManager.resetForSleep(); fullRefresh.refresh()
+     }
+@@ -743,7 +761,8 @@ class A9AccessibilityService : AccessibilityService(),
+     }
+ 
+     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
+-        if (key?.startsWith(MenuExtras.INVERT_PREFIX) == true) publishInvertedPackages()
++        if (key?.startsWith(MenuExtras.INVERT_PREFIX) == true || key?.startsWith(MenuExtras.INVERT_WHOLE_PREFIX) == true)
++            publishInvertedPackages()
+         when (key) {
+             RefreshModeManager.FAST_KEYBOARD -> refreshModeManager.updateEffectiveMode()
+             ImageToneManager.DEFAULT_CONTRAST, ImageToneManager.DEFAULT_DARKNESS -> {
+diff --git a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/FrameNudger.kt b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/FrameNudger.kt
+index 3a5a755..bba67f0 100644
+--- a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/FrameNudger.kt
++++ b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/FrameNudger.kt
+@@ -1,10 +1,20 @@
+ package com.lmqr.ha9_comp_service
+ 
+ import android.accessibilityservice.AccessibilityService
++import android.annotation.SuppressLint
++import android.content.SharedPreferences
++import android.graphics.Bitmap
++import android.graphics.BitmapShader
++import android.graphics.Canvas
++import android.graphics.Color
++import android.graphics.Paint
+ import android.graphics.PixelFormat
++import android.graphics.Shader
+ import android.os.Handler
+ import android.os.Looper
+ import android.os.SystemClock
++import android.view.Gravity
++import android.view.MotionEvent
+ import android.view.View
+ import android.view.WindowManager
+ 
+@@ -61,3 +71,154 @@ class FrameNudger(private val service: AccessibilityService) {
+         view = null
+     }
+ }
++
++/**
++ * Clears ghosting in the fast modes (Extreme, Hyper) without a flash, once the screen has been left alone.
++ *
++ * In these modes the panel driver only shows black and white pixels. A pixel that turns white gets several more
++ * pushes towards white, and so do its four neighbours, but one step per new frame, and other white pixels get none.
++ * So the last change on a screen that then stands still is never finished, and older residue is never touched.
++ *
++ * - Settle: a few frames that change nothing let the driver finish.
++ * - Sweep: single black dots, 1 pixel in 20 at a time, blink over the whole screen in [STEPS] steps. Each dot and its
++ *   four neighbours get the driver's full clean, and together they cover every pixel. Black text is not affected.
++ *
++ * The driver's own limit on one-sided pushes (DC balance) still applies. Any touch stops it at once.
++ */
++class GhostCleaner(
++    private val service: AccessibilityService,
++    private val preferences: SharedPreferences,
++    private val allowed: () -> Boolean,
++) {
++    companion object {
++        const val PREF = "quiet_ghost_clean"              // off | settle | sweep
++        private const val PREF_STEP = "quiet_step_ms"     // hidden, for tuning
++        private const val SETTLE_AFTER_MS = 500L
++        private const val SWEEP_AFTER_MS = 2500L
++        /** Frames the driver needs to finish a pixel that turned white: two pushes, two finer ones, neighbours. */
++        private const val FINISH_FRAMES = 5
++        private const val STEPS = 4
++        private const val TILE = 10
++    }
++
++    private val handler = Handler(Looper.getMainLooper())
++    private val wm = service.getSystemService(WindowManager::class.java)
++    private var watcher: View? = null
++    private var view: DotsView? = null
++    private var sweeps = 0
++
++    private val settle = Runnable { run(emptyList()) }
++    private val sweep = Runnable {
++        val offset = sweeps++ % 5
++        run((0 until STEPS).map { dots(offset, it) })
++    }
++
++    private fun mode() = preferences.getString(PREF, "sweep")
++
++    /** Something on the screen changed or was touched. */
++    fun onActivity() {
++        cancel()
++        if (watcher == null || !allowed()) return
++        when (mode()) {
++            "settle" -> handler.postDelayed(settle, SETTLE_AFTER_MS)
++            "sweep" -> {
++                handler.postDelayed(settle, SETTLE_AFTER_MS)
++                handler.postDelayed(sweep, SWEEP_AFTER_MS)
++            }
++        }
++    }
++
++    private fun run(steps: List<Bitmap>) {
++        if (!allowed() || !attach()) return
++        val stepMs = preferences.getInt(PREF_STEP, 160).coerceIn(60, 600).toLong()
++        val total = steps.size + FINISH_FRAMES
++        fun frame(i: Int) {
++            val v = view ?: return
++            if (i == total) { detach(); return }
++            v.show(steps.getOrNull(i))
++            handler.postDelayed({ frame(i + 1) }, stepMs)
++        }
++        frame(0)
++    }
++
++    /** A tile with 1 pixel in 20 black. The dots of all [STEPS] steps and their neighbours cover it completely. */
++    private fun dots(offset: Int, step: Int): Bitmap {
++        val pixels = IntArray(TILE * TILE) {
++            val x = it % TILE
++            val y = it / TILE
++            if ((x + 2 * y + offset) % 5 == 0 && (x and 1) + 2 * (y and 1) == step) Color.BLACK else 0
++        }
++        return Bitmap.createBitmap(pixels, TILE, TILE, Bitmap.Config.ARGB_8888)
++    }
++
++    private fun attach(): Boolean {
++        if (view != null) return true
++        val v = DotsView(service)
++        val params = WindowManager.LayoutParams(-1, -1,
++            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
++            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
++                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
++                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
++            PixelFormat.TRANSLUCENT).apply {
++            setFitInsetsTypes(0)
++            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
++            title = "HiBreak ghost cleaner"
++        }
++        return try { wm.addView(v, params); view = v; true } catch (_: WindowManager.BadTokenException) { false }
++    }
++
++    private fun detach() {
++        view?.let { if (it.isAttachedToWindow) wm.removeViewImmediate(it) }
++        view = null
++    }
++
++    private fun cancel() {
++        handler.removeCallbacksAndMessages(null)
++        detach()
++    }
++
++    /** Watches for touches anywhere: Android reports that one happened, never where. */
++    @SuppressLint("ClickableViewAccessibility")
++    fun start() {
++        if (watcher != null) return
++        val v = View(service).apply {
++            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
++            setOnTouchListener { _, e -> if (e.action == MotionEvent.ACTION_OUTSIDE) onActivity(); false }
++        }
++        val params = WindowManager.LayoutParams(1, 1,
++            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
++            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
++                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
++            PixelFormat.TRANSLUCENT).apply {
++            gravity = Gravity.TOP or Gravity.LEFT
++            setFitInsetsTypes(0)
++            title = "HiBreak ghost cleaner touch watcher"
++        }
++        try { wm.addView(v, params); watcher = v } catch (_: WindowManager.BadTokenException) {}
++    }
++
++    fun stop() {
++        cancel()
++        watcher?.let { if (it.isAttachedToWindow) wm.removeViewImmediate(it) }
++        watcher = null
++    }
++
++    private class DotsView(service: AccessibilityService) : View(service) {
++        private val paint = Paint().apply { isAntiAlias = false; isFilterBitmap = false; isDither = false }
++        private var dots = false
++
++        init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS }
++
++        fun show(tile: Bitmap?) {
++            dots = tile != null
++            if (tile != null) paint.shader = BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
++            invalidate()
++        }
++
++        override fun onDraw(canvas: Canvas) {
++            // Nearly invisible (1/255), but keeps the composer from skipping a frame without dots.
++            canvas.drawColor(0x01FFFFFF)
++            if (dots) canvas.drawPaint(paint)
++        }
++    }
++}
+diff --git a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/FullRefreshController.kt b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/FullRefreshController.kt
+index 7d98f62..bdf7513 100644
+--- a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/FullRefreshController.kt
++++ b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/FullRefreshController.kt
+@@ -15,7 +15,8 @@ class FullRefreshController(private val service: A9AccessibilityService,
+     private val restoreMode: () -> Unit = restore, private val inFastMode: () -> Boolean = { false }) {
+     private val handler = Handler(Looper.getMainLooper())
+     private var overlay: View? = null
+-    private var running = false
++    var running = false
++        private set
+     fun refresh() {
+         if (running || !service.getSystemService(android.os.PowerManager::class.java).isInteractive) return
+         running = true
+@@ -48,11 +49,12 @@ class FullRefreshController(private val service: A9AccessibilityService,
+         },pre+150)
+     }
+     /**
+-     * Shorter clean for after scrolling: clean waveform (HD), one white frame, then the
+-     * content is redrawn in the clean mode before the app's own mode is restored.
++     * Shorter automatic clean: clean waveform (HD), one white frame, then the content is redrawn in the clean mode
++     * before the app's own mode is restored. Never in the fast modes, where leaving the mode is what makes the panel
++     * flash (owner, Dec 22 2026); [GhostCleaner] clears those.
+      */
+     fun lightRefresh(restoreMs: Long = 1600L) {
+-        if (running || !service.getSystemService(android.os.PowerManager::class.java).isInteractive) return
++        if (running || inFastMode() || !service.getSystemService(android.os.PowerManager::class.java).isInteractive) return
+         running = true
+         commands.runCommands(arrayOf("s"))
+         handler.postDelayed({
+diff --git a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/MenuExtras.kt b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/MenuExtras.kt
+index e7f50c4..3b248f0 100644
+--- a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/MenuExtras.kt
++++ b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/MenuExtras.kt
+@@ -8,15 +8,19 @@ import android.util.TypedValue
+ import android.view.Gravity
+ import android.view.View
+ import android.view.ViewGroup
++import android.view.WindowManager
+ import android.widget.LinearLayout
+ import android.widget.Switch
+ import android.widget.TextView
+ 
+-/** Extra rows for the per-app e-ink menu: light presets and a per-app "Invert colors" switch. */
++/** Extra rows for the per-app e-ink menu: light presets and the per-app "Invert colors" switches. */
+ object MenuExtras {
+-    /** invert:<pkg> = true inverts that app's windows (the service publishes these to the framework). */
++    /** invert:<pkg> = true inverts that app (the service publishes these to the framework). */
+     const val INVERT_PREFIX = "invert:"
++    /** invert_whole:<pkg> = true inverts its photos and videos too. */
++    const val INVERT_WHOLE_PREFIX = "invert_whole:"
+     private const val TAG_INVERT = "extras_invert"
++    private const val TAG_INVERT_WHOLE = "extras_invert_whole"
+     private var updating = false
+     private val PRESETS = listOf("day" to "Day", "reading" to "Read", "evening" to "Evening", "bedtime" to "Bedtime", "off" to "Off")
+ 
+@@ -45,25 +49,48 @@ object MenuExtras {
+         }
+         root.addView(row, index++)
+ 
+-        val inv = Switch(c).apply {
+-            tag = TAG_INVERT; text = "Invert colors (this app)"; setTextColor(Color.BLACK)
+-            thumbTintList = android.content.res.ColorStateList.valueOf(Color.BLACK)
+-            minHeight = dp(c, 48f)
+-        }
+-        root.addView(inv, index, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+-        inv.setOnCheckedChangeListener { _, on ->
+-            if (updating) return@setOnCheckedChangeListener
+-            val pkg = currentPkg()
+-            if (pkg.isEmpty()) return@setOnCheckedChangeListener
+-            prefs.edit().putBoolean("$INVERT_PREFIX$pkg", on).apply()
++        for ((id, label, prefix) in listOf(
++            Triple(TAG_INVERT, "Invert colors (this app)", INVERT_PREFIX),
++            Triple(TAG_INVERT_WHOLE, "Invert photos and videos too", INVERT_WHOLE_PREFIX))) {
++            val switch = Switch(c).apply {
++                tag = id; text = label; setTextColor(Color.BLACK)
++                thumbTintList = android.content.res.ColorStateList.valueOf(Color.BLACK)
++                minHeight = dp(c, 48f)
++            }
++            root.addView(switch, index++, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
++            switch.setOnCheckedChangeListener { _, on ->
++                val pkg = currentPkg()
++                if (updating || pkg.isEmpty()) return@setOnCheckedChangeListener
++                prefs.edit().putBoolean("$prefix$pkg", on).apply()
++                refresh(menu, prefs, pkg)
++                refocusApp(root)
++            }
+         }
+         refresh(menu, prefs, currentPkg())
+     }
+ 
++    /** Takes window focus for a moment: an app reads its "Invert colors" choice when it gets focus back. */
++    private fun refocusApp(root: View) {
++        val wm = root.context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
++        fun setFocusable(focusable: Boolean) {
++            if (!root.isAttachedToWindow) return
++            val params = root.layoutParams as WindowManager.LayoutParams
++            params.flags = if (focusable)
++                params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv() or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
++            else params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
++            wm.updateViewLayout(root, params)
++        }
++        setFocusable(true)
++        root.postDelayed({ setFocusable(false) }, 300)
++    }
++
+     fun refresh(menu: FloatingMenuViewAccessor, prefs: SharedPreferences, pkg: String) {
+         val inv = menu.root.findViewWithTag<Switch>(TAG_INVERT) ?: return
++        val whole = menu.root.findViewWithTag<Switch>(TAG_INVERT_WHOLE) ?: return
+         updating = true
+         inv.isChecked = prefs.getBoolean("$INVERT_PREFIX$pkg", false)
++        whole.isChecked = prefs.getBoolean("$INVERT_WHOLE_PREFIX$pkg", false)
++        whole.visibility = if (inv.isChecked) View.VISIBLE else View.GONE
+         updating = false
+     }
+ }
+diff --git a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/RefreshModeManager.kt b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/RefreshModeManager.kt
+index a4a3691..a46a475 100644
+--- a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/RefreshModeManager.kt
++++ b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/RefreshModeManager.kt
+@@ -12,7 +12,7 @@ enum class RefreshMode(val command: String, val mode: Int) {
+     HYPER(Commands.SPEED_HYPER, 4);
+ 
+     companion object {
+-        fun fromInt(value: Int) = entries.firstOrNull { it.mode == value } ?: HYPER
++        fun fromInt(value: Int) = entries.firstOrNull { it.mode == value } ?: SPEED
+     }
+ }
+ 
+@@ -30,12 +30,13 @@ class RefreshModeManager(
+     private var foregroundMode = RefreshMode.fromInt(defaultRefreshMode())
+     var currentMode = foregroundMode
+         private set
++    val isFastMode get() = currentMode == RefreshMode.SPEED || currentMode == RefreshMode.HYPER
+     init { applyMode() }
+     private var currentClassifier = ""
+ 
+-    // Hyper by default for every app; per-app choices and the setting still override it.
+-    private fun defaultRefreshMode() = sharedPreferences.getString("refresh_setting", "4")
+-        ?.toIntOrNull()?.takeIf { it in 0..4 } ?: RefreshMode.HYPER.mode
++    // Extreme by default for every app; per-app choices and the setting still override it.
++    private fun defaultRefreshMode() = sharedPreferences.getString("refresh_setting", "3")
++        ?.toIntOrNull()?.takeIf { it in 0..4 } ?: RefreshMode.SPEED.mode
+     fun onAppChange(packageName: String) = packageName.run {
+         if (this != currentClassifier) {
+             currentClassifier = this
+@@ -82,7 +83,7 @@ class RefreshModeManager(
+ 
+     fun updateEffectiveMode() {
+         val next = if (keyboardVisible && sharedPreferences.getBoolean(FAST_KEYBOARD, true))
+-            RefreshMode.fromInt(sharedPreferences.getString(FAST_KEYBOARD_MODE, "4")?.toIntOrNull() ?: 4)
++            RefreshMode.fromInt(sharedPreferences.getString(FAST_KEYBOARD_MODE, "3")?.toIntOrNull() ?: 3)
+         else overrideMode ?: foregroundMode
+         if (next != currentMode) { currentMode = next; applyMode() }
+     }
+@@ -96,8 +97,7 @@ class RefreshModeManager(
+         commandRunner.runCommands(
+             arrayOf(currentMode.command)
+         )
+-        val fast = currentMode == RefreshMode.SPEED || currentMode == RefreshMode.HYPER
+-        if (fast && lastApplied != currentMode) onFastModeEntered?.invoke()
++        if (isFastMode && lastApplied != currentMode) onFastModeEntered?.invoke()
+         lastApplied = currentMode
+     }
+ 
+-- 
+2.43.0
+

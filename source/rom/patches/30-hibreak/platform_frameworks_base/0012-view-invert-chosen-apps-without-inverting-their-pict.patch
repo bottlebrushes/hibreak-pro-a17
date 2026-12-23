@@ -1,0 +1,114 @@
+From 30e9107b1c8429156f9f8bd347f519cbe67cf66b Mon Sep 17 00:00:00 2001
+From: HiBreak Pro A17 <hibreak-pro-a17@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 12:24:03 +0100
+Subject: [PATCH] view: invert chosen apps without inverting their pictures
+
+Settings.Global eink_invert_content_packages lists apps whose windows HWUI inverts whatever their theme, using the
+force-invert color filters that leave photos and videos alone. Read again when a window gets focus.
+---
+ core/java/android/view/ViewRootImpl.java      | 19 +++++++++++++++++++
+ libs/hwui/RenderNode.cpp                      |  6 ++++--
+ .../jni/android_graphics_HardwareRenderer.cpp |  5 +++--
+ libs/hwui/utils/ForceDark.h                   |  8 +++++++-
+ 4 files changed, 33 insertions(+), 5 deletions(-)
+
+diff --git a/core/java/android/view/ViewRootImpl.java b/core/java/android/view/ViewRootImpl.java
+index ef7f99d59..caee2166c 100644
+--- a/core/java/android/view/ViewRootImpl.java
++++ b/core/java/android/view/ViewRootImpl.java
+@@ -2242,6 +2242,9 @@ public final class ViewRootImpl implements ViewParent,
+      */
+     @VisibleForTesting
+     public @ForceDarkType.ForceDarkTypeDef int determineForceDarkType() {
++        if (isEinkInverted()) {
++            return EINK_FORCE_INVERT;
++        }
+         TypedArray a = mContext.obtainStyledAttributes(R.styleable.Theme);
+         try {
+             // Checking if the app choose to apply AutoDark for its dark theme before applying
+@@ -2273,6 +2276,19 @@ public final class ViewRootImpl implements ViewParent,
+         }
+     }
+ 
++    /** HWUI's ForceDarkType::FORCE_INVERT_COLOR: invert whatever the app's theme, except photos and videos. */
++    private static final int EINK_FORCE_INVERT = 3;
++
++    /** Whether the owner chose "Invert colors" for this app and its pictures are to keep their colors. */
++    private boolean isEinkInverted() {
++        if (Process.isIsolated()) return false;
++        final String packages = android.provider.Settings.Global.getString(
++                mContext.getContentResolver(),
++                "eink_invert_content_packages");
++        return !TextUtils.isEmpty(packages)
++                && ("," + packages + ",").contains("," + mBasePackageName + ",");
++    }
++
+     private boolean isInputWindow() {
+         return mOrigWindowType == TYPE_INPUT_METHOD || mOrigWindowType == TYPE_INPUT_METHOD_DIALOG;
+     }
+@@ -5264,6 +5280,9 @@ public final class ViewRootImpl implements ViewParent,
+                     getFocusedViewOrNull(), hasWindowFocus, mWindowAttributes);
+ 
+             if (hasWindowFocus) {
++                // The owner may have changed "Invert colors" for this app meanwhile.
++                updateForceDarkMode();
++
+                 // Clear the forward bit.  We can just do this directly, since
+                 // the window manager doesn't care about it.
+                 mWindowAttributes.softInputMode &=
+diff --git a/libs/hwui/RenderNode.cpp b/libs/hwui/RenderNode.cpp
+index 6cf476be6..483877d05 100644
+--- a/libs/hwui/RenderNode.cpp
++++ b/libs/hwui/RenderNode.cpp
+@@ -477,9 +477,11 @@ void RenderNode::gatherColorAreasForSubtree(ColorArea& target, bool isModeFull)
+ }
+ 
+ void RenderNode::handleForceDark(android::uirenderer::TreeInfo* info) {
+-    if (CC_UNLIKELY(info && isForceInvertDark(*info))) {
++    const bool invertAlways =
++            info && info->forceDarkType == ForceDarkType::FORCE_INVERT_COLOR;
++    if (CC_UNLIKELY(info && (invertAlways || isForceInvertDark(*info)))) {
+         ColorTransform transform;
+-        if (usageHint() == UsageHint::NavigationBarBackground) {
++        if (!invertAlways && usageHint() == UsageHint::NavigationBarBackground) {
+             // The Navigation Bar background should always be dark, and not inverted to light by the
+             // FORCE_INVERT_COLOR_DARK feature, since the Navigation Bar buttons are rendered by a
+             // separate process and are always light.
+diff --git a/libs/hwui/jni/android_graphics_HardwareRenderer.cpp b/libs/hwui/jni/android_graphics_HardwareRenderer.cpp
+index 35161f70e..a87208378 100644
+--- a/libs/hwui/jni/android_graphics_HardwareRenderer.cpp
++++ b/libs/hwui/jni/android_graphics_HardwareRenderer.cpp
+@@ -1023,8 +1023,9 @@ static void android_view_ThreadedRenderer_allocateBuffers(JNIEnv* env, jobject c
+ 
+ static void android_view_ThreadedRenderer_setForceDark(JNIEnv* env, jobject clazz, jlong proxyPtr,
+                                                        jint type) {
+-    Properties::setIsForceInvertEnabled(static_cast<ForceDarkType>(type) ==
+-                                        ForceDarkType::FORCE_INVERT_COLOR_DARK);
++    const auto forceDarkType = static_cast<ForceDarkType>(type);
++    Properties::setIsForceInvertEnabled(forceDarkType == ForceDarkType::FORCE_INVERT_COLOR_DARK ||
++                                        forceDarkType == ForceDarkType::FORCE_INVERT_COLOR);
+     RenderProxy* proxy = reinterpret_cast<RenderProxy*>(proxyPtr);
+     proxy->setForceDark(static_cast<ForceDarkType>(type));
+ }
+diff --git a/libs/hwui/utils/ForceDark.h b/libs/hwui/utils/ForceDark.h
+index ecfe41f39..1525304c5 100644
+--- a/libs/hwui/utils/ForceDark.h
++++ b/libs/hwui/utils/ForceDark.h
+@@ -28,7 +28,13 @@ namespace uirenderer {
+  * This should stay in sync with the java @IntDef in
+  * frameworks/base/graphics/java/android/graphics/ForceDarkType.java
+  */
+-enum class ForceDarkType : uint8_t { NONE = 0, FORCE_DARK = 1, FORCE_INVERT_COLOR_DARK = 2 };
++enum class ForceDarkType : uint8_t {
++    NONE = 0,
++    FORCE_DARK = 1,
++    FORCE_INVERT_COLOR_DARK = 2,
++    // ViewRootImpl.EINK_FORCE_INVERT
++    FORCE_INVERT_COLOR = 3,
++};
+ 
+ } /* namespace uirenderer */
+ } /* namespace android */
+-- 
+2.43.0
+

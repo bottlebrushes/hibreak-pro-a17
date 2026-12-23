@@ -1,0 +1,233 @@
+From 75a4bfd6c5eceb58f74088298efadbafe40d768b Mon Sep 17 00:00:00 2001
+From: HiBreak Pro A17 <hibreak-pro-a17@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 12:24:06 +0100
+Subject: [PATCH] SystemUI: black on white media player
+
+Do not take colors from the album art, and keep the seek bar still so the panel can rest.
+---
+ packages/SystemUI/res/values-night/colors.xml |  1 +
+ packages/SystemUI/res/values/colors.xml       |  2 +-
+ .../ui/animation/ColorSchemeTransition.kt     | 37 +++++++++++++++----
+ .../ui/animation/MediaColorSchemes.kt         |  7 ++++
+ .../ui/controller/MediaCarouselController.kt  |  2 +-
+ .../ui/controller/MediaControlPanel.java      | 18 ++++++++-
+ .../media/controls/ui/view/GutsViewHolder.kt  |  7 +++-
+ 7 files changed, 60 insertions(+), 14 deletions(-)
+
+diff --git a/packages/SystemUI/res/values-night/colors.xml b/packages/SystemUI/res/values-night/colors.xml
+index 15a3c9792..aa851063b 100644
+--- a/packages/SystemUI/res/values-night/colors.xml
++++ b/packages/SystemUI/res/values-night/colors.xml
+@@ -135,4 +135,5 @@
+ 
+     <!-- Keyboard shortcut helper dialog -->
+     <color name="ksh_key_item_color">@*android:color/system_on_surface_variant_dark</color>
++    <color name="media_on_background">#FFFFFF</color>
+ </resources>
+diff --git a/packages/SystemUI/res/values/colors.xml b/packages/SystemUI/res/values/colors.xml
+index 390b1123b..a049c61f6 100644
+--- a/packages/SystemUI/res/values/colors.xml
++++ b/packages/SystemUI/res/values/colors.xml
+@@ -211,7 +211,7 @@
+     <!-- media -->
+     <color name="media_seamless_border">?android:attr/colorAccent</color>
+     <color name="media_paging_indicator">@color/material_dynamic_neutral_variant80</color>
+-    <color name="media_on_background">#FFFFFF</color>
++    <color name="media_on_background">#000000</color>
+     <color name="media_outlined_button_background">#4D000000</color> <!-- 30% -->
+ 
+     <!-- media output dialog-->
+diff --git a/packages/SystemUI/src/com/android/systemui/media/controls/ui/animation/ColorSchemeTransition.kt b/packages/SystemUI/src/com/android/systemui/media/controls/ui/animation/ColorSchemeTransition.kt
+index fac02fec5..15bc44320 100644
+--- a/packages/SystemUI/src/com/android/systemui/media/controls/ui/animation/ColorSchemeTransition.kt
++++ b/packages/SystemUI/src/com/android/systemui/media/controls/ui/animation/ColorSchemeTransition.kt
+@@ -21,6 +21,7 @@ import android.animation.ValueAnimator
+ import android.animation.ValueAnimator.AnimatorUpdateListener
+ import android.content.Context
+ import android.content.res.ColorStateList
++import android.graphics.Color
+ import android.graphics.drawable.GradientDrawable
+ import android.graphics.drawable.RippleDrawable
+ import com.android.internal.R
+@@ -127,19 +128,33 @@ internal constructor(
+         )
+ 
+     // Defaults may be briefly visible before loading a new player's colors
+-    private val backgroundDefault = context.getColor(R.color.system_on_surface_light)
+-    private val primaryDefault = context.getColor(R.color.system_primary_dark)
+-    private val onPrimaryDefault = context.getColor(R.color.system_on_primary_dark)
+-    private val outlineDefault = context.getColor(R.color.system_outline_dark)
++    private val eink = usesEinkColors(context)
++    private val backgroundDefault =
++        if (eink) Color.WHITE else context.getColor(R.color.system_on_surface_light)
++    private val primaryDefault =
++        if (eink) Color.BLACK else context.getColor(R.color.system_primary_dark)
++    private val onPrimaryDefault =
++        if (eink) Color.WHITE else context.getColor(R.color.system_on_primary_dark)
++    private val outlineDefault =
++        if (eink) Color.BLACK else context.getColor(R.color.system_outline_dark)
++
++    private fun fromScheme(default: Int, extract: (ColorScheme) -> Int): (ColorScheme) -> Int =
++        if (eink) { _ -> default } else extract
+ 
+     private val backgroundColor: AnimatingColorTransition by lazy {
+-        animatingColorTransitionFactory(backgroundDefault, ::backgroundFromScheme) { color ->
++        animatingColorTransitionFactory(
++            backgroundDefault,
++            fromScheme(backgroundDefault, ::backgroundFromScheme),
++        ) { color ->
+             mediaViewHolder.albumView.backgroundTintList = ColorStateList.valueOf(color)
+         }
+     }
+ 
+     private val primaryColor: AnimatingColorTransition by lazy {
+-        animatingColorTransitionFactory(primaryDefault, ::primaryFromScheme) { primaryColor ->
++        animatingColorTransitionFactory(
++            primaryDefault,
++            fromScheme(primaryDefault, ::primaryFromScheme),
++        ) { primaryColor ->
+             val primaryColorList = ColorStateList.valueOf(primaryColor)
+             mediaViewHolder.actionPlayPause.backgroundTintList = primaryColorList
+             mediaViewHolder.seamlessButton.backgroundTintList = primaryColorList
+@@ -152,7 +167,10 @@ internal constructor(
+     }
+ 
+     private val onPrimaryColor: AnimatingColorTransition by lazy {
+-        animatingColorTransitionFactory(onPrimaryDefault, ::onPrimaryFromScheme) { onPrimaryColor ->
++        animatingColorTransitionFactory(
++            onPrimaryDefault,
++            fromScheme(onPrimaryDefault, ::onPrimaryFromScheme),
++        ) { onPrimaryColor ->
+             val onPrimaryColorList = ColorStateList.valueOf(onPrimaryColor)
+             mediaViewHolder.actionPlayPause.imageTintList = onPrimaryColorList
+             mediaViewHolder.seamlessText.setTextColor(onPrimaryColor)
+@@ -161,7 +179,10 @@ internal constructor(
+     }
+ 
+     private val outlineColor: AnimatingColorTransition by lazy {
+-        animatingColorTransitionFactory(outlineDefault, ::outlineFromScheme) { outlineColor ->
++        animatingColorTransitionFactory(
++            outlineDefault,
++            fromScheme(outlineDefault, ::outlineFromScheme),
++        ) { outlineColor ->
+             if (enableSuggestedDeviceUi()) {
+                 (mediaViewHolder.deviceSuggestionButton.background as? RippleDrawable)?.let {
+                     val shape = it.findDrawableByLayerId(R.id.background)
+diff --git a/packages/SystemUI/src/com/android/systemui/media/controls/ui/animation/MediaColorSchemes.kt b/packages/SystemUI/src/com/android/systemui/media/controls/ui/animation/MediaColorSchemes.kt
+index c2446bf7f..096eda152 100644
+--- a/packages/SystemUI/src/com/android/systemui/media/controls/ui/animation/MediaColorSchemes.kt
++++ b/packages/SystemUI/src/com/android/systemui/media/controls/ui/animation/MediaColorSchemes.kt
+@@ -16,8 +16,15 @@
+ 
+ package com.android.systemui.media.controls.ui.animation
+ 
++import android.content.Context
++import android.content.res.Configuration
+ import com.android.systemui.monet.ColorScheme
+ 
++/** In light theme the player is a white card with black controls, for e-ink, whatever the album art. */
++internal fun usesEinkColors(context: Context): Boolean =
++    (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) !=
++        Configuration.UI_MODE_NIGHT_YES
++
+ internal fun backgroundFromScheme(scheme: ColorScheme) = scheme.materialScheme.getOnSurface()
+ 
+ internal fun primaryFromScheme(scheme: ColorScheme) = scheme.materialScheme.getPrimaryFixed()
+diff --git a/packages/SystemUI/src/com/android/systemui/media/controls/ui/controller/MediaCarouselController.kt b/packages/SystemUI/src/com/android/systemui/media/controls/ui/controller/MediaCarouselController.kt
+index 145807dd7..16375bae7 100644
+--- a/packages/SystemUI/src/com/android/systemui/media/controls/ui/controller/MediaCarouselController.kt
++++ b/packages/SystemUI/src/com/android/systemui/media/controls/ui/controller/MediaCarouselController.kt
+@@ -270,7 +270,7 @@ constructor(
+             }
+ 
+             override fun onUiModeChanged() {
+-                updatePlayers(recreateMedia = false)
++                updatePlayers(recreateMedia = true)
+                 inflateSettingsButton()
+             }
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/media/controls/ui/controller/MediaControlPanel.java b/packages/SystemUI/src/com/android/systemui/media/controls/ui/controller/MediaControlPanel.java
+index 590c1dbdf..72ba5f11e 100644
+--- a/packages/SystemUI/src/com/android/systemui/media/controls/ui/controller/MediaControlPanel.java
++++ b/packages/SystemUI/src/com/android/systemui/media/controls/ui/controller/MediaControlPanel.java
+@@ -441,6 +441,7 @@ public class MediaControlPanel {
+     void updateAnimatorDurationScale() {
+         if (mSeekBarObserver != null) {
+             mSeekBarObserver.setAnimationEnabled(
++                    !MediaColorSchemesKt.usesEinkColors(mContext) && // the moving line never lets e-ink rest
+                     mGlobalSettings.getFloat(Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f &&
+                     mSecureSettings.getIntForUser(Settings.Secure.MEDIA_SQUIGGLE_ANIMATION,
+                     1, UserHandle.USER_CURRENT) != 0);
+@@ -983,7 +984,10 @@ public class MediaControlPanel {
+                 // Bind the album view to the artwork or a transition drawable
+                 ImageView albumView = mMediaViewHolder.getAlbumView();
+                 albumView.setPadding(0, 0, 0, 0);
+-                if (updateBackground || colorSchemeChanged
++                if (MediaColorSchemesKt.usesEinkColors(mContext)) {
++                    albumView.setImageDrawable(einkCard());
++                    mPrevArtwork = null;
++                } else if (updateBackground || colorSchemeChanged
+                         || (!mIsArtworkBound && isArtworkBound)) {
+                     if (mPrevArtwork == null) {
+                         albumView.setImageDrawable(artwork);
+@@ -1023,7 +1027,7 @@ public class MediaControlPanel {
+                     } catch (PackageManager.NameNotFoundException e) {
+                         Log.w(TAG, "Cannot find icon for package " + data.getPackageName(), e);
+                         appIconView.setImageResource(R.drawable.ic_music_note);
+-                        appIconView.setColorFilter(Color.WHITE);
++                        appIconView.setColorFilter(mColorSchemeTransition.getAppIconColor());
+                     }
+                 }
+                 Drawable resolvedAppIcon = appIconView.getDrawable();
+@@ -1035,6 +1039,16 @@ public class MediaControlPanel {
+         });
+     }
+ 
++    /** The white card with a black outline that notifications have in light theme. */
++    private Drawable einkCard() {
++        GradientDrawable card = new GradientDrawable();
++        card.setColor(Color.WHITE);
++        card.setCornerRadius(mContext.getResources().getDimension(R.dimen.notification_corner_radius));
++        card.setStroke(Math.max(2, Math.round(
++                1.5f * mContext.getResources().getDisplayMetrics().density)), Color.BLACK);
++        return card;
++    }
++
+     private Drawable getAppIcon(String packageName) throws PackageManager.NameNotFoundException {
+         ApplicationInfo appInfo = mContext.getPackageManager()
+                 .getApplicationInfoAsUser(packageName, 0, mMediaData.getUserId());
+diff --git a/packages/SystemUI/src/com/android/systemui/media/controls/ui/view/GutsViewHolder.kt b/packages/SystemUI/src/com/android/systemui/media/controls/ui/view/GutsViewHolder.kt
+index b4657efd0..71ffb5779 100644
+--- a/packages/SystemUI/src/com/android/systemui/media/controls/ui/view/GutsViewHolder.kt
++++ b/packages/SystemUI/src/com/android/systemui/media/controls/ui/view/GutsViewHolder.kt
+@@ -17,6 +17,7 @@
+ package com.android.systemui.media.controls.ui.view
+ 
+ import android.content.res.ColorStateList
++import android.graphics.Color
+ import android.util.Log
+ import android.view.View
+ import android.view.ViewGroup
+@@ -24,6 +25,7 @@ import android.widget.ImageButton
+ import android.widget.TextView
+ import com.android.systemui.media.controls.ui.animation.onPrimaryFromScheme
+ import com.android.systemui.media.controls.ui.animation.primaryFromScheme
++import com.android.systemui.media.controls.ui.animation.usesEinkColors
+ import com.android.systemui.monet.ColorScheme
+ import com.android.systemui.res.R
+ 
+@@ -66,8 +68,9 @@ class GutsViewHolder(itemView: View) {
+         colorScheme = scheme
+ 
+         textColorFixed?.let { setTextColor(it) }
+-        setPrimaryColor(primaryFromScheme(scheme))
+-        setOnPrimaryColor(onPrimaryFromScheme(scheme))
++        val eink = usesEinkColors(gutsText.context)
++        setPrimaryColor(if (eink) Color.BLACK else primaryFromScheme(scheme))
++        setOnPrimaryColor(if (eink) Color.WHITE else onPrimaryFromScheme(scheme))
+     }
+ 
+     private fun setPrimaryColor(color: Int) {
+-- 
+2.43.0
+

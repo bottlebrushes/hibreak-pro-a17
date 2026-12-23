@@ -1,0 +1,27 @@
+From a507cab359fb836771346408d44852786d52715d Mon Sep 17 00:00:00 2001
+From: HiBreak Pro A17 <hibreak-pro-a17@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 12:24:07 +0100
+Subject: [PATCH] sf: release e-ink touch mode to the composer default
+
+With -1 Bigme's composer batches frames into 120 ms windows, which made every page turn choppy after a touch.
+---
+ services/surfaceflinger/SurfaceFlinger.cpp | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/services/surfaceflinger/SurfaceFlinger.cpp b/services/surfaceflinger/SurfaceFlinger.cpp
+index ef3a4af..771a577 100644
+--- a/services/surfaceflinger/SurfaceFlinger.cpp
++++ b/services/surfaceflinger/SurfaceFlinger.cpp
+@@ -10060,7 +10060,8 @@ void SurfaceFlinger::updateEinkTouch(bool overlayVisible) {
+                 [this, generation]() FTL_FAKE_GUARD(kMainThreadContext) {
+                     mEinkFastReleaseScheduled = false;
+                     if (mEinkFastActive && generation == mEinkFastGeneration && !mEinkTouchDown) {
+-                        base::SetProperty("vendor.xrz.global_refresh_mode", "-1");
++                        // 0 is the composer's default. With -1 it batches frames into 120 ms windows.
++                        base::SetProperty("vendor.xrz.global_refresh_mode", "0");
+                         mEinkFastActive = false;
+                     }
+                 },
+-- 
+2.43.0
+

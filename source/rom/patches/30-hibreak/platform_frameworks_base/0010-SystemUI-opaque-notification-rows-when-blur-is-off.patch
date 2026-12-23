@@ -1,0 +1,38 @@
+From 69c9cdea4b7e501696b834e09b1a79d403670eba Mon Sep 17 00:00:00 2001
+From: HiBreak Pro A17 <hibreak-pro-a17@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 03:03:10 +0100
+Subject: [PATCH] SystemUI: opaque notification rows when blur is off
+
+Row transparency has its own setting, on by default, so rows stayed translucent grey without outlines even
+with cross-window blur disabled.
+---
+ .../window/data/repository/WindowRootViewBlurRepository.kt   | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/window/data/repository/WindowRootViewBlurRepository.kt b/packages/SystemUI/src/com/android/systemui/window/data/repository/WindowRootViewBlurRepository.kt
+index 3f5b4ae9c..26d3233dc 100644
+--- a/packages/SystemUI/src/com/android/systemui/window/data/repository/WindowRootViewBlurRepository.kt
++++ b/packages/SystemUI/src/com/android/systemui/window/data/repository/WindowRootViewBlurRepository.kt
+@@ -158,8 +158,9 @@ constructor(
+ 
+     override var blurAppliedListener: BlurAppliedListener? = null
+ 
++    // Without blur the rows must be opaque: their e-ink style is white with a black outline.
+     private fun isTranslucentEnabled(): Boolean =
+-        Settings.Secure.getIntForUser(
++        CrossWindowBlurListeners.CROSS_WINDOW_BLUR_SUPPORTED && Settings.Secure.getIntForUser(
+             context.contentResolver,
+             Settings.Secure.NOTIFICATION_ROW_TRANSPARENCY,
+             1,
+@@ -167,7 +168,7 @@ constructor(
+         ) == 1
+ 
+     private fun isLockscreenTranslucentEnabled(): Boolean =
+-        Settings.Secure.getIntForUser(
++        CrossWindowBlurListeners.CROSS_WINDOW_BLUR_SUPPORTED && Settings.Secure.getIntForUser(
+             context.contentResolver,
+             Settings.Secure.NOTIFICATION_ROW_TRANSPARENCY_LOCKSCREEN,
+             1, UserHandle.USER_CURRENT) == 1
+-- 
+2.43.0
+

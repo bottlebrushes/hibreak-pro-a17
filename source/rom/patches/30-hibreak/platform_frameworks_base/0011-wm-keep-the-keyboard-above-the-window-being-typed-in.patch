@@ -1,0 +1,76 @@
+From b2ff6ba4927cfe51fe45c7863733176076cb406f Mon Sep 17 00:00:00 2001
+From: HiBreak Pro A17 <hibreak-pro-a17@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 12:24:01 +0100
+Subject: [PATCH] wm: keep the keyboard above the window being typed in
+
+The e-ink controller's keyboard observer asks for IME insets, which makes it the IME layering target all the time.
+The IME then stayed in its own layer, below the notification shade, so inline replies had no visible keyboard.
+---
+ .../com/android/server/wm/DisplayContent.java | 34 +++++++++++++++++--
+ 1 file changed, 31 insertions(+), 3 deletions(-)
+
+diff --git a/services/core/java/com/android/server/wm/DisplayContent.java b/services/core/java/com/android/server/wm/DisplayContent.java
+index 0b1612067..578e0cefd 100644
+--- a/services/core/java/com/android/server/wm/DisplayContent.java
++++ b/services/core/java/com/android/server/wm/DisplayContent.java
+@@ -5294,12 +5294,16 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
+             }
+             mWmService.mH.post(
+                     () -> InputMethodManagerInternal.get().onImeParentChanged(getDisplayId()));
+-        } else if (mImeControlTarget != null && mImeControlTarget == mImeLayeringTarget) {
++        } else if (mImeControlTarget != null) {
+             // Even if the IME parent is not changed, the IME layering target belonging to
+             // the parent may have changes. Then attempt to reassign if the IME control target is
+-            // possible to be the relative layer.
++            // possible to be the relative layer, or stopped being it.
+             final SurfaceControl lastRelativeLayer = mImeContainer.getLastRelativeLayer();
+-            if (lastRelativeLayer != mImeLayeringTarget.mSurfaceControl) {
++            final WindowState aboveIme = getImeControlWindowAboveIme();
++            final SurfaceControl relativeLayer = mImeControlTarget == mImeLayeringTarget
++                    ? mImeLayeringTarget.mSurfaceControl
++                    : aboveIme != null ? aboveIme.mSurfaceControl : parentSurface;
++            if (relativeLayer != null && lastRelativeLayer != relativeLayer) {
+                 assignRelativeLayerForIme(getSyncTransaction(), false /* forceUpdate */);
+                 if (lastRelativeLayer != mImeContainer.getLastRelativeLayer()) {
+                     scheduleAnimation();
+@@ -6027,6 +6031,11 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
+                 return;
+             }
+         }
++        final WindowState aboveIme = getImeControlWindowAboveIme();
++        if (aboveIme != null) {
++            mImeContainer.assignRelativeLayer(t, aboveIme.getSurfaceControl(), 1, forceUpdate);
++            return;
++        }
+         final var parentSurface = mImeParent != null ? mImeParent.getSurfaceControl() : null;
+         if (parentSurface != null) {
+             // The IME parent may not be its window parent's surface (@see #computeImeParent), so
+@@ -6036,6 +6045,25 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
+         }
+     }
+ 
++    /**
++     * Returns the window using the IME if it is a system window above the IME's own layer, e.g. the
++     * notification shade during an inline reply, but is not the {@link #mImeLayeringTarget}.
++     *
++     * <p>A non-focusable overlay that wants IME insets (such as the e-ink controller's keyboard
++     * observer) is the layering target for as long as it is shown. The IME would then stay in its
++     * own layer, hidden behind the window that is being typed in.
++     */
++    @Nullable
++    private WindowState getImeControlWindowAboveIme() {
++        final WindowState win = InsetsControlTarget.asWindowOrNull(mImeControlTarget);
++        if (win == null || win == mImeLayeringTarget || mImeWindow == null
++                || win.mActivityRecord != null || win.getSurfaceControl() == null
++                || win.getDisplayContent() != this || win.mBaseLayer <= mImeWindow.mBaseLayer) {
++            return null;
++        }
++        return win;
++    }
++
+     /**
+      * Here we satisfy an unfortunate special case of the IME in split-screen mode. Imagine
+      * that the IME layering target is one of the docked applications. We'd like the docked divider
+-- 
+2.43.0
+

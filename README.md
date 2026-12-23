@@ -31,8 +31,12 @@ messages. The painting is a public-domain work fetched from the Art Institute of
 - **HiBreak controller** (from [HiBreakBreak Pro](https://github.com/jaronsjarons/hibreakbreak-pro), built from
   source): per-app refresh modes (Clear / Balanced / Smooth / Fast / Hyper), full refresh, anti-ghosting, front light
   (cool + warm), the side buttons (single / double / long press actions), a **Settings > E-ink display** page,
-  and a per-app **Invert colors** switch in the e-ink menu that inverts only that app (white on black); the status
-  bar, shade, volume panel and keyboard keep their normal colours.
+  and a per-app **Invert colors** switch in the e-ink menu that inverts only that app; its photos and videos keep
+  their colours unless "Invert photos and videos too" is on. Apps that draw their own pages (browsers, web views)
+  need that second switch.
+- **No automatic flashes in Extreme and Hyper.** Only the clean button, tile and menu flash the screen. When you pause,
+  the controller lets the panel driver finish whitening what just changed, then sweeps the page with faint dots that
+  clear older ghosting. Settings > E-ink display > Ghosting turns this down or off.
 - **E-ink Shade** (our app, built in as a privileged system app, no root needed): black-and-white quick settings
   (up to 15 tiles), front light section (Cool/Warm, Auto = adaptive brightness, Day/Read/Evening/Bedtime presets),
   notifications as cards, an e-ink volume panel, a lock screen with several styles (painting, clock, words, poetry,

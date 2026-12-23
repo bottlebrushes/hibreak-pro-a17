@@ -180,7 +180,8 @@ public class ShadeService extends AccessibilityService implements NotifService.L
                 if (!LockStyles.isUserUnlocked(ShadeService.this)) return;
                 refreshWeather();
                 if (cards != null) fillCards();
-                if (lock != null) { lock.refreshNotifications(); lock.preview(screenW, screenH); }
+                // The first unlock after a restart: the lock page is on its way out, or already gone. Don't show it again.
+                if (lock != null) lock.refreshNotifications();
                 scheduleLockPage(0);
                 try { PlatformControls.ensureNotificationAccess(ShadeService.this); }
                 catch (SecurityException e) { android.util.Log.w("EinkShade", "notification access", e); }

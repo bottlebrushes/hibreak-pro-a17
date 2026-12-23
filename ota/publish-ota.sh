@@ -7,6 +7,7 @@
 #   HBOTA_KEY        signing key made by `hbota keygen` (default ~/.config/hbota/signing.key)
 #   OFFLINE_CHECK    path of offline-check.sh (required)
 #   PHONE_SNAPSHOT   phone partitions for offline-check.sh (default /data/hibreak/phone)
+#   BASELINE         image the phone already runs; failures it shares do not block publishing
 #   MAX_IMAGE_BYTES  largest image a slot holds (default: the HiBreak Pro B651 with two vendor partitions)
 set -euo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -29,7 +30,7 @@ commit=$(git -C "$here" rev-parse HEAD)
 size=$(stat -c %s "$image")
 ((size <= max)) || { echo "image is $size bytes; a slot holds $max" >&2; exit 1; }
 
-nice -n 15 ionice -c3 "$OFFLINE_CHECK" "$image" "${PHONE_SNAPSHOT:-/data/hibreak/phone}"
+nice -n 15 ionice -c3 "$OFFLINE_CHECK" "$image" "${PHONE_SNAPSHOT:-/data/hibreak/phone}" ${BASELINE:+"$BASELINE"}
 image=$(realpath "$image")
 (cd "$here" && exec nice -n 15 go run ./cmd/hbota publish -key "$key" -feed "$HBOTA_FEED" \
   -name "$name" -commit "$commit" -changelog "$changelog" -system "$image")

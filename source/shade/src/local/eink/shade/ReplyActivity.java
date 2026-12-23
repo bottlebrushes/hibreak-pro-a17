@@ -66,7 +66,7 @@ public final class ReplyActivity extends Activity {
 
         getWindow().setStatusBarColor(Ui.PAPER);
         getWindow().setNavigationBarColor(Ui.PAPER);
-        WindowInsetsController ctrl = getWindow().getInsetsController();
+        WindowInsetsController ctrl = getWindow().getDecorView().getWindowInsetsController(); // creates the decor view
         if (ctrl != null) {
             ctrl.setSystemBarsAppearance(
                     WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS

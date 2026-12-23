@@ -4,13 +4,18 @@ import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.app.KeyguardManager;
 import android.app.Notification;
+import android.app.PendingIntent;
+import android.content.Context;
 import android.graphics.BitmapFactory;
+import android.graphics.Color;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Icon;
 import android.service.notification.StatusBarNotification;
+import android.view.ContextThemeWrapper;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -19,10 +24,11 @@ import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.RemoteViews;
 import android.widget.ScrollView;
 import android.widget.TextClock;
 import android.widget.TextView;
-
+import com.android.internal.widget.NotificationExpandButton;
 import java.io.File;
 import java.util.List;
 
@@ -32,7 +38,8 @@ import java.util.List;
  * The real keyguard stays underneath, so fingerprint unlock and the PIN pad keep working.
  */
 final class LockScreen {
-    interface CardFactory { View card(StatusBarNotification sbn, boolean open, boolean grouped); }
+    /** Makes the card of one notification; {@code first} and {@code last} say where it is in its stack. */
+    interface CardFactory { View card(StatusBarNotification sbn, boolean first, boolean last); }
 
     static final String USER_PICTURE = "/sdcard/Pictures/lockscreen.png";
     static final String MODE_FILE = "/sdcard/lockscreen_mode.txt";          // legacy; migrated into LockStyles prefs
@@ -780,15 +787,13 @@ final class LockScreen {
         if (open) {
             final List<StatusBarNotification> g = groups.get(openApp);
             if (g.size() == 1) {
-                notifOverlay.addView(cards.card(g.get(0), false, false), new LinearLayout.LayoutParams(-1, -2));
+                notifOverlay.addView(cards.card(g.get(0), true, true), new LinearLayout.LayoutParams(-1, -2));
             } else {
-                LinearLayout box = new LinearLayout(svc);
-                box.setOrientation(LinearLayout.VERTICAL);
-                box.setBackground(Ui.box(svc, 14, false));
-                box.setPadding(dp(12), dp(10), dp(12), dp(12));
                 LinearLayout head = new LinearLayout(svc);
                 head.setOrientation(LinearLayout.HORIZONTAL);
                 head.setGravity(Gravity.CENTER_VERTICAL);
+                head.setBackground(StockCard.segment(svc, true, false));
+                head.setPadding(dp(18), dp(8), dp(12), dp(8));
                 ImageView ic = new ImageView(svc);
                 Drawable d = smallIcon(g.get(0));
                 if (d != null) { d.mutate().setTint(Ui.INK); ic.setImageDrawable(d); }
@@ -807,14 +812,12 @@ final class LockScreen {
                     root_post(() -> { if (notifRow != null) fillNotifs(); }, 400);
                 });
                 head.addView(all, new LinearLayout.LayoutParams(-2, -2));
-                box.addView(head, new LinearLayout.LayoutParams(-1, -2));
-                int n = 0;
-                for (final StatusBarNotification s : g) {
-                    if (n++ == 8) break;
-                    LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-1, -2); cl.topMargin = dp(8);
-                    box.addView(cards.card(s, false, true), cl);
+                notifOverlay.addView(head, new LinearLayout.LayoutParams(-1, -2));
+                int count = Math.min(g.size(), 8);
+                for (int i = 0; i < count; i++) {
+                    LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-1, -2); cl.topMargin = dp(2);
+                    notifOverlay.addView(cards.card(g.get(i), false, i == count - 1), cl);
                 }
-                notifOverlay.addView(box, new LinearLayout.LayoutParams(-1, -2));
             }
         }
         if (root != null && root.getWindowToken() != null) updateEinkMode();
@@ -1413,7 +1416,7 @@ final class LockScreen {
                 .putExtra("mode", mode).putExtra("neutral", mode >= 0));
     }
     private int lastEinkMode = -2;
-    static final int MODE_QUALITY = 0, MODE_FAST = 4;
+    static final int MODE_QUALITY = 0, MODE_FAST = 3;
 
     /** Best greys for pictures; fast while an app's notifications are open or the PIN pad is up. */
     private void updateEinkMode() {
@@ -1422,7 +1425,7 @@ final class LockScreen {
     }
 
     private void clean() {
-        root_post(() -> svc.sendBroadcast(new android.content.Intent("EINK_FORCE_CLEAR")), 200);
+        root_post(() -> svc.sendBroadcast(new android.content.Intent("EINK_FORCE_CLEAR").putExtra("auto", true)), 200);
     }
 
     private void root_post(Runnable r, long delay) {
@@ -1440,5 +1443,61 @@ final class LockScreen {
             TextView wv = weatherView;
             if (f != null && wv != null) wv.setText(Weather.lockLine(f));
         });
+    }
+
+    // ---------------------------------------------------------------- notification cards
+
+    /** A notification in Android's own layout, the one the stock shade shows, on a white card with a black outline. */
+    static final class StockCard {
+        /** Corners of the stock shade's cards: the ends of a group are round, the cards inside it nearly square. */
+        private static final float ROUND_DP = 28, SQUARE_DP = 4, STROKE_DP = 1.5f;
+
+        /** A button or link inside the notification; {@code action} is null when it isn't one of the notification's actions. */
+        interface Tap { void on(Notification.Action action, PendingIntent intent); }
+
+        private StockCard() {}
+
+        static GradientDrawable segment(Context c, boolean first, boolean last) {
+            float t = Ui.dp(c, first ? ROUND_DP : SQUARE_DP), b = Ui.dp(c, last ? ROUND_DP : SQUARE_DP);
+            GradientDrawable g = new GradientDrawable();
+            g.setColor(Ui.PAPER);
+            g.setCornerRadii(new float[] {t, t, t, t, b, b, b, b});
+            g.setStroke(Ui.dp(c, STROKE_DP), Ui.INK);
+            return g;
+        }
+
+        /** @param toggle opens or closes the card, or null if there is nothing more to show
+         *  @throws RuntimeException if the app's own layout can't be shown here */
+        static ViewGroup create(Context svc, StatusBarNotification sbn, boolean open, Runnable toggle, Tap tap) {
+            Context c = new ContextThemeWrapper(svc, android.R.style.Theme_DeviceDefault_DayNight);
+            final Notification.Action[] actions = sbn.getNotification().actions;
+            Notification n = sbn.getNotification().clone();
+            n.color = Color.BLACK;
+            n.extras.putBoolean(Notification.EXTRA_COLORIZED, false);
+            Notification.Builder b = Notification.Builder.recoverBuilder(c, n);
+            RemoteViews views = open ? b.createBigContentView() : null;
+            if (views == null) views = b.createContentView();
+
+            FrameLayout card = new FrameLayout(svc);
+            View v = views.apply(c, card, (view, intent, response) -> {
+                Object i = view.getTag(com.android.internal.R.id.notification_action_index_tag);
+                boolean known = i instanceof Integer && actions != null && (Integer) i >= 0 && (Integer) i < actions.length;
+                tap.on(known ? actions[(Integer) i] : null, intent);
+                return true;
+            });
+            View button = v.findViewById(com.android.internal.R.id.expand_button);
+            if (button instanceof NotificationExpandButton) {
+                ((NotificationExpandButton) button).setExpanded(open);
+                button.setVisibility(toggle != null ? View.VISIBLE : View.GONE);
+                if (toggle != null) {
+                    button.setOnClickListener(x -> toggle.run());
+                    View around = v.findViewById(com.android.internal.R.id.expand_button_touch_container);
+                    if (around != null) around.setOnClickListener(x -> toggle.run());
+                }
+            }
+            card.addView(v, new FrameLayout.LayoutParams(-1, -2));
+            card.setClipToOutline(true);
+            return card;
+        }
     }
 }

@@ -48,7 +48,7 @@ public class WeatherActivity extends Activity {
             Weather.Forecast show = f != null ? f : Weather.cached(this);
             render(show);
             if (f == null) SettingsUi.row(list, "Couldn't update", "No connection. Showing the last forecast.", null, v -> refresh());
-            sendBroadcast(new android.content.Intent("EINK_FORCE_CLEAR"));
+            sendBroadcast(new android.content.Intent("EINK_FORCE_CLEAR").putExtra("auto", true));
         });
     }
 

@@ -135,7 +135,7 @@ public class ShadeService extends AccessibilityService implements NotifService.L
         }
         setupTorch();
         applyShadeMode();
-        lock = new LockScreen(this, wm, (sbn, open, grouped) -> card(sbn, open || lockExpanded.contains(sbn.getKey()), grouped ? CARD_LOCK_GROUP : CARD_LOCK));
+        lock = new LockScreen(this, wm, this::lockCard);
         // service (re)started while the phone is already locked: cover the stock keyguard right away
         main.postDelayed(() -> {
             android.app.KeyguardManager km = getSystemService(android.app.KeyguardManager.class);
@@ -1345,13 +1345,12 @@ public class ShadeService extends AccessibilityService implements NotifService.L
         addCardView(box);
     }
 
-    /** Where a notification card is shown: the open shade, a peek banner, the lock screen's list, or inside a lock-screen
-     *  app group whose header already names the app (CARD_LOCK_GROUP: the card shows just the time). */
-    static final int CARD_PANEL = 0, CARD_BANNER = 1, CARD_LOCK = 2, CARD_LOCK_GROUP = 3;
+    /** Where a notification card is shown: the open shade, a peek banner, or the lock screen's list. */
+    static final int CARD_PANEL = 0, CARD_BANNER = 1, CARD_LOCK = 2;
 
     View card(StatusBarNotification sbn, boolean open, int where) {
         final boolean inPanel = where == CARD_PANEL, banner = where == CARD_BANNER;
-        final boolean onLock = where == CARD_LOCK || where == CARD_LOCK_GROUP;
+        final boolean onLock = where == CARD_LOCK;
         Notification n = sbn.getNotification();
         Bundle ex = n.extras;
         LinearLayout c = new LinearLayout(this);
@@ -1364,29 +1363,23 @@ public class ShadeService extends AccessibilityService implements NotifService.L
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        final boolean grouped = where == CARD_LOCK_GROUP;
-        if (!grouped) {
-            ImageView ic = new ImageView(this);
-            try {
-                Icon small = n.getSmallIcon();
-                Drawable d = small != null ? small.loadDrawable(createPackageContext(sbn.getPackageName(), 0)) : null;
-                if (d != null) { d.mutate().setTint(Ui.INK); ic.setImageDrawable(d); }
-            } catch (Exception ignored) {}
-            head.addView(ic, new LinearLayout.LayoutParams(Ui.dp(this, 18), Ui.dp(this, 18)));
-        }
-        StringBuilder h = new StringBuilder(grouped ? "" : appName(sbn.getPackageName()));
+        ImageView ic = new ImageView(this);
+        try {
+            Icon small = n.getSmallIcon();
+            Drawable d = small != null ? small.loadDrawable(createPackageContext(sbn.getPackageName(), 0)) : null;
+            if (d != null) { d.mutate().setTint(Ui.INK); ic.setImageDrawable(d); }
+        } catch (Exception ignored) {}
+        head.addView(ic, new LinearLayout.LayoutParams(Ui.dp(this, 18), Ui.dp(this, 18)));
+        StringBuilder h = new StringBuilder(appName(sbn.getPackageName()));
         long when = n.when != 0 ? n.when : sbn.getPostTime();
-        if (grouped) h.append(ago(when));
-        else {
-            CharSequence sub = ex.getCharSequence(Notification.EXTRA_SUB_TEXT);
-            if (!TextUtils.isEmpty(sub)) h.append(" • ").append(sub);
-            if (n.extras.getBoolean(Notification.EXTRA_SHOW_WHEN, true) || n.when == 0) h.append(" • ").append(ago(when));
-        }
-        TextView ht = Ui.text(this, h, grouped ? 14 : 15, grouped ? Ui.MUTED : Ui.INK);
+        CharSequence sub = ex.getCharSequence(Notification.EXTRA_SUB_TEXT);
+        if (!TextUtils.isEmpty(sub)) h.append(" • ").append(sub);
+        if (n.extras.getBoolean(Notification.EXTRA_SHOW_WHEN, true) || n.when == 0) h.append(" • ").append(ago(when));
+        TextView ht = Ui.text(this, h, 15, Ui.INK);
         ht.setSingleLine(true);
         ht.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(0, -2, 1f);
-        hlp.leftMargin = grouped ? 0 : Ui.dp(this, 10);
+        hlp.leftMargin = Ui.dp(this, 10);
         head.addView(ht, hlp);
         boolean expandable = isExpandable(n);
         final ImageView chev = expandable && !banner ? Ui.icon(this, open ? R.drawable.i_less : R.drawable.i_more, Ui.INK, 30) : null;
@@ -1431,9 +1424,7 @@ public class ShadeService extends AccessibilityService implements NotifService.L
                 b.setBackground(Ui.box(this, 8, false));
                 b.setOnClickListener(v -> {
                     if (onLock) {
-                        if (ri != null) lock.runAfterUnlock(() -> openReply(sbn, a, ri));
-                        else if (a.actionIntent.isActivity() || a.isAuthenticationRequired()) lock.runAfterUnlock(() -> send(a.actionIntent));
-                        else send(a.actionIntent);
+                        lockAction(sbn, a);
                     } else if (ri != null) {
                         openReply(sbn, a, ri);
                     } else {
@@ -1459,7 +1450,7 @@ public class ShadeService extends AccessibilityService implements NotifService.L
                 if (open) { if (expandDefault()) collapsedCards.add(key); else expandedCards.remove(key); }
                 else      { if (expandDefault()) collapsedCards.remove(key); else expandedCards.add(key); }
                 fillCards();
-            } else if (where == CARD_LOCK || where == CARD_LOCK_GROUP) {
+            } else if (where == CARD_LOCK) {
                 if (open) lockExpanded.remove(key); else lockExpanded.add(key);
                 if (lock != null) lock.refreshNotifications();
             }
@@ -1469,8 +1460,13 @@ public class ShadeService extends AccessibilityService implements NotifService.L
             openNotification(sbn);
             if (inPanel) closePanel(true); else hideBanner();
         });
-        // swipe sideways to dismiss (card follows the finger); long-press for this notification's settings
-        c.setOnTouchListener(new View.OnTouchListener() {
+        c.setOnTouchListener(cardTouch(sbn, onLock, banner));
+        return c;
+    }
+
+    /** Swipe sideways to dismiss (the card follows the finger); long-press for this notification's settings. */
+    private View.OnTouchListener cardTouch(StatusBarNotification sbn, boolean onLock, boolean banner) {
+        return new View.OnTouchListener() {
             float downX, downY; boolean dragging, longFired;
             final int slop = Ui.dp(ShadeService.this, 10);
             // long-press: that app's notification settings (not on the lock screen, where Settings would open unseen behind it)
@@ -1515,7 +1511,39 @@ public class ShadeService extends AccessibilityService implements NotifService.L
                     default: return true;
                 }
             }
-        });
+        };
+    }
+
+    /** A notification button on the lock screen: Reply, and anything that opens an app or asks for authentication, runs
+     *  once the phone is unlocked, like the stock lock screen. */
+    private void lockAction(StatusBarNotification sbn, Notification.Action a) {
+        android.app.RemoteInput ri = freeFormInput(a);
+        if (ri != null) lock.runAfterUnlock(() -> openReply(sbn, a, ri));
+        else if (a.actionIntent.isActivity() || a.isAuthenticationRequired()) lock.runAfterUnlock(() -> send(a.actionIntent));
+        else send(a.actionIntent);
+    }
+
+    /** A lock-screen notification in Android's own layout; our plain card if the app's layout can't be shown. */
+    private View lockCard(StatusBarNotification sbn, boolean first, boolean last) {
+        final String key = sbn.getKey();
+        final boolean open = lockExpanded.contains(key);
+        Runnable toggle = !isExpandable(sbn.getNotification()) ? null : () -> {
+            if (open) lockExpanded.remove(key); else lockExpanded.add(key);
+            lock.refreshNotifications();
+        };
+        ViewGroup c;
+        try {
+            c = LockScreen.StockCard.create(this, sbn, open, toggle, (a, intent) -> {
+                if (a != null) lockAction(sbn, a);
+                else if (intent != null) lock.runAfterUnlock(() -> send(intent));
+            });
+        } catch (RuntimeException e) {
+            android.util.Log.w("EinkLock", "stock layout failed for " + sbn.getPackageName(), e);
+            return card(sbn, open, CARD_LOCK);
+        }
+        c.setBackground(LockScreen.StockCard.segment(this, first, last));
+        c.setOnClickListener(v -> lock.runAfterUnlock(() -> openNotification(sbn)));
+        c.setOnTouchListener(cardTouch(sbn, true, false));
         return c;
     }
 

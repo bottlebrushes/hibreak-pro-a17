@@ -172,7 +172,7 @@ public class CalendarActivity extends Activity {
         return c.getTimeInMillis();
     }
 
-    private void clean() { sendBroadcast(new android.content.Intent("EINK_FORCE_CLEAR")); }
+    private void clean() { sendBroadcast(new android.content.Intent("EINK_FORCE_CLEAR").putExtra("auto", true)); }
 
     /** 6 x 7 day grid: weekday letters on top; today outlined, the picked day filled; a dot per event (up to three). */
     private final class MonthGrid extends View {

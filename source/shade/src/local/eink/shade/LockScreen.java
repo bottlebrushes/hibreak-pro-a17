@@ -49,7 +49,6 @@ final class LockScreen {
     private FrameLayout root;
     private int width, height;
     private TextView weatherView;
-    private TextView fpStatus;
     private int fpFeedbackSeq;
     private boolean wakeLightSent;
     private int notifPage;
@@ -118,7 +117,7 @@ final class LockScreen {
         } catch (Exception e) {
             return null;
         } finally {
-            root = null; todoBox = null; weatherView = null; fpStatus = null; music = m;
+            root = null; todoBox = null; weatherView = null; hintBox = null; hint = null; music = m;
             dropNotifViews(); openApp = null;
         }
     }
@@ -139,7 +138,7 @@ final class LockScreen {
         pinPad = null; pin.setLength(0); unlocking = false; wakeLightSent = false; reading = false;
         if (root == null) return;
         try { wm.removeView(root); } catch (Exception ignored) {}
-        root = null; rootLp = null; todoBox = null; fpStatus = null;
+        root = null; rootLp = null; todoBox = null; hintBox = null; hint = null; message = "";
         dropNotifViews(); openApp = null;
         unwatchMusic();
         einkMode(-1);
@@ -203,13 +202,25 @@ final class LockScreen {
             @Override public boolean onSingleTapConfirmed(MotionEvent e) {
                 // a tap on the page closes an open app's notifications
                 if (openApp != null && pinPad == null) { openApp = null; fillNotifs(); }
+                else if (pinPad == null && !bookShown()) sayHowToUnlock();
                 return true;
             }
             @Override public void onLongPress(MotionEvent e) { if (longOk && pinPad == null) revealKeyguard(); }
         });
         root = new FrameLayout(svc) {
-            float downY;
-            boolean fromBottom;
+            float downY, dragY;
+            boolean fromBottom, told;
+            @Override public boolean dispatchTouchEvent(MotionEvent e) {
+                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { dragY = e.getRawY(); told = false; cornerTouch = false; }
+                boolean handled = super.dispatchTouchEvent(e);
+                // the start of a slide up: someone is trying to unlock
+                if (e.getActionMasked() == MotionEvent.ACTION_MOVE && !told && !cornerTouch && openApp == null && pinPad == null
+                        && dragY - e.getRawY() > dp(14)) {
+                    told = true;
+                    sayHowToUnlock();
+                }
+                return handled;
+            }
             @Override public boolean onInterceptTouchEvent(MotionEvent e) {
                 if (e.getActionMasked() == MotionEvent.ACTION_DOWN) notifyUserTouch();
                 if (pinPad != null) return false;
@@ -263,12 +274,12 @@ final class LockScreen {
     /** (Re)draw the page for the current style into root. */
     private void populate() {
         root.removeAllViews();
-        weatherView = null; fpStatus = null;
+        weatherView = null; hintBox = null; hint = null;
         dropNotifViews(); torchButton = null;
         String chosen = style;
         if (music != null) style = "music";
         try { if (reading) fullPage(); else populateStyle(); } finally { style = chosen; }
-        mountFpStatus();
+        showMessageView();
     }
 
     private void populateStyle() {
@@ -488,14 +499,13 @@ final class LockScreen {
             col.addView(onPaperIf(s), fill(dp(12)));
         }
 
-        String hintText = LockStyles.unlock(svc).equals("slide") ? "Slide up to unlock"
-                : LockStyles.unlock(svc).equals("longpress") ? "Press and hold to unlock" : "Slide up or press and hold to unlock";
-        TextView hint = Ui.text(svc, hintText, 15, Ui.INK);
+        hint = Ui.text(svc, "", 15, Ui.INK);
+        hintIdle = "";
         hint.setGravity(Gravity.CENTER);
         hint.setMaxLines(2);
         LinearLayout bottom = new LinearLayout(svc);
         bottom.setGravity(Gravity.CENTER_VERTICAL);
-        View left = cornerButton("lock_corner_left", hint, hintText), right = cornerButton("lock_corner_right", hint, hintText);
+        View left = cornerButton("lock_corner_left"), right = cornerButton("lock_corner_right");
         LinearLayout.LayoutParams corner = new LinearLayout.LayoutParams(dp(CORNER_DP), dp(CORNER_DP));
         if (left != null) bottom.addView(left, corner);
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(0, -1, 1f);
@@ -503,23 +513,57 @@ final class LockScreen {
         // keep the hint in the middle when only one corner is used
         if (left == null && right != null) hl.leftMargin += dp(CORNER_DP);
         if (right == null && left != null) hl.rightMargin += dp(CORNER_DP);
-        bottom.addView(onPaperIf(hint), hl);
+        hintBox = onPaperIf(hint);
+        bottom.addView(hintBox, hl);
         if (right != null) bottom.addView(right, corner);
         LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, dp(CORNER_DP));
         rowLp.topMargin = dp(8);
         col.addView(bottom, rowLp);
     }
 
+    // ---------------------------------------------------------------- the line at the bottom: how to unlock, fingerprint, shortcuts
+
+    /** Empty until there is something to say, except in the full-page reader, where it is the book's title. */
+    private TextView hint;
+    private View hintBox;
+    private String hintIdle = "";
+    private String message = "";
+    private int messageNo;
+
+    /** Say something for a while, or until the next message if {@code ms} is 0. Survives a redraw of the page. */
+    private void say(String text, long ms) {
+        message = text;
+        final int no = ++messageNo;
+        showMessageView();
+        if (ms > 0) root_post(() -> { if (no == messageNo) { message = ""; showMessageView(); } }, ms);
+    }
+
+    private void showMessageView() {
+        if (hint == null) return;
+        boolean idle = message.isEmpty();
+        hint.setText(idle ? hintIdle : message);
+        hint.setTextColor(idle && reading ? Ui.MUTED : Ui.INK);
+        hintBox.setVisibility(hint.length() == 0 ? View.INVISIBLE : View.VISIBLE);
+    }
+
+    private void sayHowToUnlock() {
+        String how = LockStyles.unlock(svc);
+        say(how.equals("slide") ? "Slide up to unlock" : how.equals("longpress") ? "Press and hold to unlock"
+                : "Slide up or press and hold to unlock", 3000);
+    }
+
     // ---------------------------------------------------------------- corner shortcuts
 
     private static final int CORNER_DP = 52;
+    /** The current touch began on a corner shortcut, so it doesn't unlock. */
+    private boolean cornerTouch;
     private View torchButton;
 
     /**
      * A round button for one bottom corner, or null if that corner is empty. It works on press and hold, so a pocket or a
      * swipe doesn't set it off. The flashlight and the book work while locked; apps open once the phone is unlocked.
      */
-    private View cornerButton(String key, TextView hint, String hintText) {
+    private View cornerButton(String key) {
         final String what = LockStyles.corner(svc, key);
         final Drawable icon = LockStyles.cornerIcon(svc, what);
         if (icon == null || (what.equals("flashlight") && !svc.hasTorch())) return null;
@@ -545,17 +589,16 @@ final class LockScreen {
                 switch (e.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
                         downX = e.getRawX(); downY = e.getRawY(); done = false;
+                        cornerTouch = true;
+                        v.getParent().requestDisallowInterceptTouchEvent(true);
                         v.postDelayed(hold, 400);
                         if (!torch) cornerOn(b, true);
                         return true;
                     case MotionEvent.ACTION_MOVE:
-                        if (Math.hypot(e.getRawX() - downX, e.getRawY() - downY) > dp(24)) release(v);
+                        if (!done && Math.hypot(e.getRawX() - downX, e.getRawY() - downY) > dp(24)) missed(v);
                         return true;
                     case MotionEvent.ACTION_UP:
-                        if (!done && v.removeCallbacks(hold)) {
-                            hint.setText("Press and hold");
-                            root_post(() -> hint.setText(hintText), 1500);
-                        }
+                        if (!done) missed(v);
                         release(v);
                         return true;
                     case MotionEvent.ACTION_CANCEL:
@@ -563,6 +606,11 @@ final class LockScreen {
                         return true;
                     default: return true;
                 }
+            }
+            private void missed(View v) {
+                done = true;
+                release(v);
+                say("Tap and hold to activate shortcut", 2500);
             }
             private void release(View v) {
                 v.removeCallbacks(hold);
@@ -625,7 +673,6 @@ final class LockScreen {
         reading = on; openApp = null;
         updateEinkMode();
         populate();
-        clean();
     }
 
     private BookPage bookPage() {
@@ -656,6 +703,7 @@ final class LockScreen {
         String text = LockStyles.bookText(svc);
         int pct = text.isEmpty() ? 100 : Math.round(100f * Math.min(prefs().getInt("lock_book_pos", 0), text.length()) / text.length());
         TextView t = Ui.text(svc, LockStyles.bookTitle(svc), 14, Ui.MUTED);
+        if (full) { hint = t; hintBox = t; hintIdle = LockStyles.bookTitle(svc); }
         t.setSingleLine(true); t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         r.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
         TextView p = Ui.text(svc, pct + "%", 14, Ui.MUTED);
@@ -1489,19 +1537,6 @@ final class LockScreen {
         try { svc.sendBroadcast(new android.content.Intent("EINK_WAKE_LIGHT")); } catch (Exception ignored) {}
     }
 
-    private void mountFpStatus() {
-        if (root == null) return;
-        fpStatus = Ui.text(svc, "", 14, Ui.INK);
-        fpStatus.setGravity(Gravity.CENTER);
-        fpStatus.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        fpStatus.setBackground(Ui.box(svc, 10, false));
-        fpStatus.setPadding(dp(16), dp(8), dp(16), dp(8));
-        fpStatus.setVisibility(View.GONE);
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        lp.bottomMargin = dp(64);
-        root.addView(fpStatus, lp);
-    }
-
     /** Called by ShadeService when SystemUI reports fingerprint failure/help/lockout while locked. */
     void onBiometricFeedback(String message, boolean lockout) {
         final String msg = (message == null || message.isEmpty()) ? "Fingerprint not recognized" : message;
@@ -1527,15 +1562,7 @@ final class LockScreen {
                     }, 3000);
                 }
             }
-            if (fpStatus != null) {
-                fpStatus.setText(msg);
-                fpStatus.setVisibility(View.VISIBLE);
-                if (!lockout) {
-                    root_post(() -> {
-                        if (seq == fpFeedbackSeq && fpStatus != null) fpStatus.setVisibility(View.GONE);
-                    }, 3000);
-                }
-            }
+            say(msg, lockout ? 0 : 3000);
         }, 0);
     }
 
@@ -1588,10 +1615,10 @@ final class LockScreen {
     private int lastEinkMode = -2;
     static final int MODE_QUALITY = 0, MODE_FAST = 3;
 
-    /** Best greys for pictures; fast while an app's notifications are open or the PIN pad is up. */
+    /** The owner's mode for this style; fast while an app's notifications are open or the PIN pad is up. */
     private void updateEinkMode() {
         if (root == null) { einkMode(-1); return; }
-        einkMode(pinPad != null || openApp != null ? MODE_FAST : MODE_QUALITY);
+        einkMode(pinPad != null || openApp != null ? MODE_FAST : LockStyles.refreshMode(svc, reading ? "book" : style));
     }
 
     private void clean() {

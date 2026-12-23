@@ -66,6 +66,10 @@ public class LockSettingsActivity extends Activity {
                     v -> SettingsUi.edit(this, "Lock screen signature", "Shown at the bottom (empty = off)", sig, false,
                             s -> { p.edit().putString("lock_signature", s.trim()).apply(); render(); }));
         }
+        int mode = LockStyles.refreshMode(this, cur);
+        SettingsUi.row(list, "Refresh mode", "For this lock screen style. Regal shows the best greys; Extreme and Hyper change without a flash.",
+                SettingsUi.chevron(this, LockStyles.REFRESH_MODES[mode]), v -> SettingsUi.choose(this, "Refresh mode", LockStyles.REFRESH_MODES, mode,
+                        k -> { p.edit().putInt("lock_mode_" + cur, k).apply(); render(); }));
         toggle("lock_music_cover", true, "Music cover", "While music plays, show the album cover and controls");
         if (!LockStyles.pinned(this))
             SettingsUi.row(list, "Pin a screenshot", "Long-press Screenshot in the notification shade to keep what's on screen on the lock screen until you unpin it", null, null);

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="local.eink.shade" android:versionCode="17" android:versionName="1.16">
+    package="local.eink.shade" android:versionCode="18" android:versionName="1.17">
   <uses-sdk android:minSdkVersion="35" android:targetSdkVersion="35" />
   <uses-permission android:name="android.permission.WRITE_SETTINGS" />
   <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />

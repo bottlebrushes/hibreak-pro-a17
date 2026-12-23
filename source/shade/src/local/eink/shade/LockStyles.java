@@ -143,6 +143,14 @@ final class LockStyles {
         return i != null ? i : new android.content.Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA);
     }
 
+    /** The e-ink controller's mode numbers. */
+    static final String[] REFRESH_MODES = {"Regal", "Normal", "HD", "Extreme", "Hyper"};
+
+    /** Text changes at once and without a flash in Extreme; the other styles are mostly pictures and get the best greys. */
+    static int refreshMode(Context c, String style) {
+        return prefs(c).getInt("lock_mode_" + style, style.equals("book") ? LockScreen.MODE_FAST : LockScreen.MODE_QUALITY);
+    }
+
     static boolean todoHabits(Context c) { return prefs(c).getBoolean("lock_todo_habits", true); }
 
     static File pictureFile(Context c) {

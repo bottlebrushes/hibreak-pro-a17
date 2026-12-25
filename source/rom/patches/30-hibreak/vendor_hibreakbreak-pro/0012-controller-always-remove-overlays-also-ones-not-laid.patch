@@ -1,0 +1,116 @@
+From 673ec4cbd4e3c4c092bddba6c3a90a98fb5ea089 Mon Sep 17 00:00:00 2001
+From: HiBreak Pro A17 <hibreak-pro-a17@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 17:35:40 +0100
+Subject: [PATCH] controller: always remove overlays, also ones not laid out
+ yet
+
+isAttachedToWindow is false between addView and the first layout. Ghost cleaner and frame nudger overlays removed in that gap stayed on the screen: 88 after 31 hours, which slowed composition and turned black to grey.
+---
+ .../ha9_comp_service/A9AccessibilityService.kt     |  2 +-
+ .../src/com/lmqr/ha9_comp_service/FrameNudger.kt   | 14 +++++++++++---
+ .../lmqr/ha9_comp_service/FullRefreshController.kt |  2 +-
+ .../lmqr/ha9_comp_service/KeyboardModeObserver.kt  |  2 +-
+ .../src/com/lmqr/ha9_comp_service/ScrollClean.kt   |  2 +-
+ 5 files changed, 15 insertions(+), 7 deletions(-)
+
+diff --git a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/A9AccessibilityService.kt b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/A9AccessibilityService.kt
+index 949d424..73ee7cd 100644
+--- a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/A9AccessibilityService.kt
++++ b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/A9AccessibilityService.kt
+@@ -596,7 +596,7 @@ class A9AccessibilityService : AccessibilityService(),
+         if (!BuildConfig.PUBLIC_RELEASE) unregisterReceiver(flashTest)
+         unregisterReceiver(shutdownWhite)
+         unregisterReceiver(pieReceiver)
+-        menuBinding?.let { if(it.root.isAttachedToWindow) getSystemService(WindowManager::class.java).removeView(it.root) }
++        getSystemService(WindowManager::class.java).removeNow(menuBinding?.root)
+         menuBinding = null
+         super.onDestroy()
+     }
+diff --git a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/FrameNudger.kt b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/FrameNudger.kt
+index bba67f0..df8041e 100644
+--- a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/FrameNudger.kt
++++ b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/FrameNudger.kt
+@@ -18,6 +18,14 @@ import android.view.MotionEvent
+ import android.view.View
+ import android.view.WindowManager
+ 
++/**
++ * Removes [view]'s window if it has one. A window exists from addView on, but View.isAttachedToWindow stays false
++ * until its first layout: checking that instead left overlays removed in between on the screen for good.
++ */
++fun WindowManager.removeNow(view: View?) {
++    if (view?.parent != null) removeViewImmediate(view)
++}
++
+ /**
+  * Keeps the e-ink panel following apps whose frames the stock HWC drops.
+  *
+@@ -67,7 +75,7 @@ class FrameNudger(private val service: AccessibilityService) {
+ 
+     fun detach() {
+         handler.removeCallbacks(tick)
+-        view?.let { if (it.isAttachedToWindow) wm.removeViewImmediate(it) }
++        wm.removeNow(view)
+         view = null
+     }
+ }
+@@ -168,7 +176,7 @@ class GhostCleaner(
+     }
+ 
+     private fun detach() {
+-        view?.let { if (it.isAttachedToWindow) wm.removeViewImmediate(it) }
++        wm.removeNow(view)
+         view = null
+     }
+ 
+@@ -199,7 +207,7 @@ class GhostCleaner(
+ 
+     fun stop() {
+         cancel()
+-        watcher?.let { if (it.isAttachedToWindow) wm.removeViewImmediate(it) }
++        wm.removeNow(watcher)
+         watcher = null
+     }
+ 
+diff --git a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/FullRefreshController.kt b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/FullRefreshController.kt
+index bdf7513..97cfa21 100644
+--- a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/FullRefreshController.kt
++++ b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/FullRefreshController.kt
+@@ -73,7 +73,7 @@ class FullRefreshController(private val service: A9AccessibilityService,
+         },120)
+     }
+     private fun removeOverlay() {
+-        overlay?.let { if(it.isAttachedToWindow) service.getSystemService(WindowManager::class.java).removeView(it) }
++        service.getSystemService(WindowManager::class.java).removeNow(overlay)
+         overlay = null
+     }
+     fun cancel() {
+diff --git a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/KeyboardModeObserver.kt b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/KeyboardModeObserver.kt
+index 43dc061..0418af0 100644
+--- a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/KeyboardModeObserver.kt
++++ b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/KeyboardModeObserver.kt
+@@ -44,7 +44,7 @@ class KeyboardModeObserver(private val service: AccessibilityService,
+     }
+ 
+     fun stop() {
+-        view?.let { if(it.isAttachedToWindow) wm.removeViewImmediate(it) }
++        wm.removeNow(view)
+         view = null
+         update(false)
+     }
+diff --git a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/ScrollClean.kt b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/ScrollClean.kt
+index 233f3ff..81fe781 100644
+--- a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/ScrollClean.kt
++++ b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/ScrollClean.kt
+@@ -114,7 +114,7 @@ class ScrollClean(
+ 
+     private fun detachWatcher() {
+         nudger.detach()
+-        watcher?.let { if (it.isAttachedToWindow) wm.removeViewImmediate(it) }
++        wm.removeNow(watcher)
+         watcher = null
+     }
+ 
+-- 
+2.43.0
+

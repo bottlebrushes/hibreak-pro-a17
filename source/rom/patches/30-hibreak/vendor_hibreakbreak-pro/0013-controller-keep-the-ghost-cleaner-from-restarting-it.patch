@@ -1,0 +1,27 @@
+From 9f669044773b35bf6d9d972f12fc44e09bde715c Mon Sep 17 00:00:00 2001
+From: HiBreak Pro A17 <hibreak-pro-a17@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 18:57:32 +0100
+Subject: [PATCH] controller: keep the ghost cleaner from restarting itself
+
+Android reports every overlay that appears as a window change. The cleaner took its own for screen activity, cancelled and started over every 0.7 s, so it never finished and kept the panel driver busy.
+---
+ .../src/com/lmqr/ha9_comp_service/A9AccessibilityService.kt    | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/A9AccessibilityService.kt b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/A9AccessibilityService.kt
+index 73ee7cd..39348bd 100644
+--- a/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/A9AccessibilityService.kt
++++ b/controller/a9_accessibility_service/src/com/lmqr/ha9_comp_service/A9AccessibilityService.kt
+@@ -632,7 +632,8 @@ class A9AccessibilityService : AccessibilityService(),
+ 
+     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+         if (!isScreenOn) return
+-        ghostCleaner.onActivity()
++        // Showing an overlay sends an event too. Reacting to the cleaner's own would restart it forever.
++        if (event?.packageName?.toString() != packageName) ghostCleaner.onActivity()
+         if (event?.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+             // Scroll events only drive the clean-after-scroll timer; keep this path cheap.
+             scrollClean.onScroll(event.packageName?.toString())
+-- 
+2.43.0
+
